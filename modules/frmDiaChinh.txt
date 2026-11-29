@@ -13,7 +13,6 @@ Private mDaGanIcon As Boolean
 
 Private Const MAU_HOVER As Long = &HFFE8CC     ' xanh nhat (RGB 204,232,255)
 Private Const MAU_VIEN As Long = &HA0A0A0      ' xam
-Private Const MAU_CHU_DC As Long = &H8B0000    ' xanh dam (RGB 0,0,139)
 
 Private Sub UserForm_Initialize()
     Me.Caption = "DiaChinhVL V8i - phien ban " & DC_PhienBan()   ' title bar de ASCII
@@ -48,25 +47,12 @@ Private Sub UserForm_Initialize()
     ThemNut "GANTT", "G" & ChrW(225) & "n TT", x, Y2, 50, H2: x = x + 50 + GX
     ThemNut "BANGDL", "B" & ChrW(7843) & "ng DL", x, Y2, 54, H2: x = x + 54 + GX
     ThemNut "TRICHLUC", "Tr" & ChrW(237) & "ch l" & ChrW(7909) & "c", x, Y2, 56, H2: x = x + 56 + GX
-    ThemNut "VETINH", "V" & ChrW(7879) & " tinh", x, Y2, 54, H2: x = x + 54 + GX + 6
-
-    Dim vd As Object
-    Set vd = Me.Controls.Add("Forms.Label.1", "lnDoc", True)
-    vd.Caption = "": vd.BackStyle = 1: vd.BackColor = MAU_VIEN
-    vd.Left = x: vd.Top = Y2 + 2: vd.Width = 0.75: vd.Height = H2 - 4
-    x = x + 8
-
-    Dim tg As Object
-    Set tg = Me.Controls.Add("Forms.Label.1", "lblDC", True)
-    tg.Caption = ChrW(272) & ChrW(7882) & "A CH" & ChrW(205) & "NH VL"
-    tg.Font.Name = "Arial": tg.Font.size = 9: tg.Font.Bold = True
-    tg.ForeColor = MAU_CHU_DC: tg.BackStyle = 0
-    tg.Left = x: tg.Top = Y2 + 4: tg.Width = 90: tg.Height = 14
-    x = x + 90
+    ThemNut "VETINH", "V" & ChrW(7879) & " tinh", x, Y2, 54, H2: x = x + 54 + 2
+    ' SUA 25/11: bo vach doc + chu "DIA CHINH VL" cho menu gon
 
     If wMenu > x Then x = wMenu
     ln.Width = x + 20
-    Me.Width = x + 12
+    Me.Width = x + 8
     Me.Height = Y2 + H2 + 6 + 24
 End Sub
 
@@ -137,10 +123,8 @@ Private Sub BaoBanMoi()
     v = DC_BanMoiNhanh()
     If Len(v) > 0 Then vuaBiet = True Else v = DC_BanMoiDaBiet()
     If Len(v) = 0 Then Exit Sub
-    With Me.Controls("lblDC")
-        .Caption = "C" & ChrW(243) & " b" & ChrW(7843) & "n m" & ChrW(7899) & "i " & v
-        .ForeColor = RGB(200, 0, 0)
-    End With
+    ' SUA 25/11: bo nhan "DIA CHINH VL" -> bao ban moi tren thanh tieu de
+    If InStr(Me.Caption, "Co ban moi") = 0 Then Me.Caption = Me.Caption & "  -  Co ban moi " & v
     If vuaBiet Then
         If DC_ThongBao(ChrW(272) & ChrW(227) & " c" & ChrW(243) & " phi" & ChrW(234) & "n b" & ChrW(7843) & "n m" & ChrW(7899) & "i " & v & " (" & ChrW(273) & "ang d" & ChrW(249) & "ng " & DC_PhienBan() & ")." & vbCrLf & vbCrLf & _
                        "C" & ChrW(7853) & "p nh" & ChrW(7853) & "t ngay?", "C" & ChrW(7853) & "p nh" & ChrW(7853) & "t", vbYesNo Or vbQuestion) = vbYes Then
