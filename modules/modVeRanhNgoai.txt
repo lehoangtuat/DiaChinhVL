@@ -1,0 +1,150 @@
+'============================================================
+' modVeRanhNgoai - ve lai ranh khep kin theo ket qua tinh tu giao dien Python
+'   (dgn_giaodien.py / ve_lai_ranh.py). Python da gom dinh, cat giao diem, bo gai
+'   va KIEM TRA LAI theo quy tac TW truoc; module nay chi ve dung toa do:
+'   dinh dung chung co CUNG 1 chuoi so -> toa do giong nhau tuyet doi.
+'   File: C:\DiaChinhVL\CSDL\_VE_RANH.txt
+'     O<tab>FILE<tab>duong dan dgn   O<tab>LUU<tab>so lop luu
+'     T<tab>lop<tab>ID mau ky hieu    X<tab>ID doi tuong ranh cu (chuyen lop luu)
+'     L<tab>lop<tab>x1<tab>y1<tab>x2<tab>y2...  (1 duong moi)
+'   Key-in: vba run [DiaChinhVL]modVeRanhNgoai.DC_VeRanhNgoai
+'============================================================
+Option Explicit
+
+Private Const VRN_FILE As String = "C:\DiaChinhVL\CSDL\_VE_RANH.txt"
+
+Public Sub DC_VeRanhNgoai()
+    Dim td As String
+    td = "V" & ChrW(7869) & " l" & ChrW(7841) & "i ranh (t" & ChrW(7915) & " giao di" & ChrW(7879) & "n)"
+    Dim st As Object, txt As String, dong() As String, i As Long, p() As String
+    On Error Resume Next
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile VRN_FILE
+    If Err.Number <> 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file l" & ChrW(7879) & "nh: " & VRN_FILE, td, vbExclamation
+        Exit Sub
+    End If
+    txt = st.ReadText(-1)
+    st.Close
+    On Error GoTo 0
+    dong = Split(Replace(txt, vbCr, ""), vbLf)
+
+    ' --- doc tuy chon + tap ID ranh cu + ID mau
+    Dim fileDgn As String, lvLuu As Long, ids As Object, mauId As Object, nL As Long
+    Set ids = CreateObject("Scripting.Dictionary")
+    Set mauId = CreateObject("Scripting.Dictionary")
+    For i = LBound(dong) To UBound(dong)
+        p = Split(dong(i), vbTab)
+        If UBound(p) >= 1 Then
+            Select Case p(0)
+                Case "O"
+                    If UBound(p) >= 2 Then
+                        If p(1) = "FILE" Then fileDgn = p(2)
+                        If p(1) = "LUU" Then lvLuu = CLng(Val(p(2)))
+                    End If
+                Case "X": ids(Trim$(p(1))) = 0
+                Case "T": If UBound(p) >= 2 Then mauId(Trim$(p(2))) = CLng(Val(p(1)))
+                Case "L": nL = nL + 1
+            End Select
+        End If
+    Next i
+    If nL = 0 Then DC_ThongBao "File l" & ChrW(7879) & "nh kh" & ChrW(244) & "ng c" & ChrW(243) & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ranh n" & ChrW(224) & "o.", td, vbExclamation: Exit Sub
+    If StrComp(fileDgn, ActiveDesignFile.FullName, vbTextCompare) <> 0 Then
+        DC_ThongBao "File " & ChrW(273) & "ang m" & ChrW(7903) & " KH" & ChrW(193) & "C file " & ChrW(273) & ChrW(227) & " t" & ChrW(237) & "nh:" & vbCrLf & ActiveDesignFile.FullName & vbCrLf & fileDgn & vbCrLf & _
+                    "M" & ChrW(7903) & " " & ChrW(273) & ChrW(250) & "ng file r" & ChrW(7891) & "i ch" & ChrW(7841) & "y l" & ChrW(7841) & "i.", td, vbExclamation
+        Exit Sub
+    End If
+    Dim oLuu As Level
+    Set oLuu = DC_LevelTheoSo(lvLuu)
+    If oLuu Is Nothing Then DC_ThongBao "Kh" & ChrW(244) & "ng t" & ChrW(7841) & "o " & ChrW(273) & ChrW(432) & ChrW(7907) & "c l" & ChrW(7899) & "p l" & ChrW(432) & "u " & lvLuu, td, vbExclamation: Exit Sub
+
+    ' --- tim doi tuong ranh cu theo ID (chi doi tuong co trong file lenh)
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator, el As Element, k As String
+    Dim cu As New Collection, mau As Object
+    Set mau = CreateObject("Scripting.Dictionary")
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeLine
+    esc.IncludeType msdElementTypeLineString
+    esc.IncludeType msdElementTypeShape
+    esc.IncludeType msdElementTypeComplexString
+    esc.IncludeType msdElementTypeComplexShape
+    Set ee = ActiveModelReference.Scan(esc)
+    Do While ee.MoveNext
+        Set el = ee.Current
+        k = VRN_IdStr(el.ID)
+        If ids.Exists(k) Then cu.Add el
+        If mauId.Exists(k) Then Set mau(CStr(mauId(k))) = el
+    Loop
+    If cu.Count = 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng kh" & ChrW(7899) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng ranh c" & ChrW(361) & " n" & ChrW(224) & "o theo ID (" & ids.Count & " ID)." & vbCrLf & _
+                    "C" & ChrW(243) & " th" & ChrW(7875) & " file " & ChrW(273) & ChrW(227) & " s" & ChrW(7917) & "a sau khi t" & ChrW(237) & "nh - t" & ChrW(237) & "nh l" & ChrW(7841) & "i tr" & ChrW(234) & "n giao di" & ChrW(7879) & "n.", td, vbExclamation
+        Exit Sub
+    End If
+
+    Dim msg As String
+    If cu.Count < ids.Count Then
+        msg = "CH" & ChrW(218) & " " & ChrW(221) & ": ch" & ChrW(7881) & " kh" & ChrW(7899) & "p " & cu.Count & "/" & ids.Count & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng ranh c" & ChrW(361) & " - ph" & ChrW(7847) & "n c" & ChrW(242) & "n l" & ChrW(7841) & "i s" & ChrW(7869) & " n" & ChrW(7857) & "m ch" & ChrW(7891) & "ng v" & ChrW(7899) & "i ranh m" & ChrW(7899) & "i." & vbCrLf & vbCrLf
+    End If
+    msg = msg & "S" & ChrW(7869) & " v" & ChrW(7869) & " " & nL & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ranh m" & ChrW(7899) & "i (" & ChrW(273) & ChrW(7881) & "nh d" & ChrW(249) & "ng chung tuy" & ChrW(7879) & "t " & ChrW(273) & ChrW(7889) & "i, " & ChrW(273) & ChrW(227) & " ki" & ChrW(7875) & "m tra tr" & ChrW(432) & ChrW(7899) & "c tr" & ChrW(234) & "n giao di" & ChrW(7879) & "n)." & vbCrLf & _
+          cu.Count & "/" & ids.Count & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng ranh c" & ChrW(361) & " chuy" & ChrW(7875) & "n sang l" & ChrW(7899) & "p " & lvLuu & " (kh" & ChrW(244) & "ng x" & ChrW(243) & "a)." & vbCrLf & vbCrLf & _
+          "N" & ChrW(234) & "n l" & ChrW(432) & "u b" & ChrW(7843) & "n sao file tr" & ChrW(432) & ChrW(7899) & "c. Th" & ChrW(7921) & "c hi" & ChrW(7879) & "n?"
+    If DC_ThongBao(msg, td, vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+
+    ' --- ve moi (truoc), roi chuyen cu
+    Dim nVe As Long, nCu As Long, nLoi As Long, lv As Long, n As Long, j As Long
+    Dim pts() As Point3d, newEl As Element, oLv As Level, tmpl As Element
+    On Error Resume Next
+    For i = LBound(dong) To UBound(dong)
+        p = Split(dong(i), vbTab)
+        If UBound(p) >= 5 Then
+            If p(0) = "L" Then
+                lv = CLng(Val(p(1)))
+                n = (UBound(p) - 1) \ 2
+                ReDim pts(0 To n - 1)
+                For j = 0 To n - 1
+                    pts(j).X = Val(p(2 + 2 * j)): pts(j).Y = Val(p(3 + 2 * j)): pts(j).Z = 0#
+                Next j
+                Set tmpl = Nothing
+                If mau.Exists(CStr(lv)) Then Set tmpl = mau(CStr(lv))
+                Set newEl = Nothing
+                If n = 2 Then
+                    Set newEl = CreateLineElement2(tmpl, pts(0), pts(1))
+                Else
+                    Set newEl = CreateLineElement1(tmpl, pts)
+                End If
+                Set oLv = DC_LevelTheoSo(lv)
+                If Not newEl Is Nothing And Not oLv Is Nothing Then
+                    Set newEl.Level = oLv
+                    ActiveModelReference.AddElement newEl
+                End If
+                If Err.Number = 0 And Not newEl Is Nothing Then nVe = nVe + 1 Else nLoi = nLoi + 1
+                Err.Clear
+                If nVe Mod 300 = 0 Then DoEvents
+            End If
+        End If
+    Next i
+    For i = 1 To cu.Count
+        Set el = cu.Item(i)
+        Set el.Level = oLuu
+        el.Rewrite
+        If Err.Number = 0 Then nCu = nCu + 1
+        Err.Clear
+    Next i
+    On Error GoTo 0
+    msg = ChrW(272) & ChrW(227) & " v" & ChrW(7869) & " " & nVe & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ranh m" & ChrW(7899) & "i; chuy" & ChrW(7875) & "n " & nCu & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng ranh c" & ChrW(361) & " sang l" & ChrW(7899) & "p " & lvLuu & "."
+    If nLoi > 0 Then msg = msg & vbCrLf & nLoi & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng KH" & ChrW(212) & "NG v" & ChrW(7869) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c - ki" & ChrW(7875) & "m tra l" & ChrW(7841) & "i."
+    msg = msg & vbCrLf & "L" & ChrW(432) & "u file (Ctrl+S) r" & ChrW(7891) & "i b" & ChrW(7845) & "m Ki" & ChrW(7875) & "m tra g" & ChrW(7917) & "i TW tr" & ChrW(234) & "n giao di" & ChrW(7879) & "n " & ChrW(273) & ChrW(7875) & " x" & ChrW(225) & "c nh" & ChrW(7853) & "n." & vbCrLf & _
+          "Mu" & ChrW(7889) & "n quay l" & ChrW(7841) & "i: x" & ChrW(243) & "a ranh m" & ChrW(7899) & "i, chuy" & ChrW(7875) & "n l" & ChrW(7899) & "p " & lvLuu & " v" & ChrW(7873) & " l" & ChrW(7899) & "p ranh."
+    DC_ThongBao msg, td, vbInformation
+End Sub
+
+' ID phan tu (DLong) -> chuoi so thap phan
+Private Function VRN_IdStr(ByRef d As DLong) As String
+    Dim v As Double, lo As Double
+    lo = CDbl(d.Low)
+    If lo < 0 Then lo = lo + 4294967296#
+    v = CDbl(d.High) * 4294967296# + lo
+    VRN_IdStr = Format$(v, "0")
+End Function
