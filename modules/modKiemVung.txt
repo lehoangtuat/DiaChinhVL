@@ -248,6 +248,8 @@ Public Function KV_VeDauLoi(ByVal lvLoi As String, ByVal cao As Double) As Long
     If KV_DsLoi Is Nothing Then Exit Function
     If cao <= 0 Then cao = 1
     Set lv = DC_TimLevel(lvLoi)
+    Dim tsH As Double, tsW As Double, tsJ As Long
+    tsH = ActiveSettings.TextStyle.Height: tsW = ActiveSettings.TextStyle.Width: tsJ = ActiveSettings.TextStyle.Justification
     On Error Resume Next
     ActiveSettings.TextStyle.Height = cao: ActiveSettings.TextStyle.Width = cao
     ActiveSettings.TextStyle.Justification = msdTextJustificationLeftCenter
@@ -264,6 +266,8 @@ Public Function KV_VeDauLoi(ByVal lvLoi As String, ByVal cao As Double) As Long
         End If
         Err.Clear
     Next i
+    ActiveSettings.TextStyle.Height = tsH: ActiveSettings.TextStyle.Width = tsW: ActiveSettings.TextStyle.Justification = tsJ
+    Err.Clear
 End Function
 
 ' Xoa cac dau loi "LOIVUNG"
