@@ -1,16 +1,17 @@
 '============================================================
 ' modCauHinh - Luu / doc thiet lap cua DiaChinhVL
 '   File: C:\DiaChinhVL\DiaChinhVL.ini  (UTF-8, moi dong KHOA=gia tri)
-'   Khoa dang dung: TINH, XA, HUYEN
+'   SUA 13/11: doc loi -> KHONG ghi (tranh mat het khoa); ghi .tmp roi doi ten;
+'              DC_GhiNhieuCauHinh ghi nhieu khoa 1 lan.
 '============================================================
 Option Explicit
 
 Public Const DC_CAUHINH As String = "C:\DiaChinhVL\DiaChinhVL.ini"
 
 Public Function DC_DocCauHinh(ByVal khoa As String, Optional ByVal macDinh As String = "") As String
-    Dim dong() As String, i As Long, p As Long
+    Dim dong() As String, i As Long, p As Long, ok As Boolean
     DC_DocCauHinh = macDinh
-    dong = Split(DocUtf8(DC_CAUHINH), vbLf)
+    dong = Split(DocUtf8(DC_CAUHINH, ok), vbLf)
     For i = LBound(dong) To UBound(dong)
         p = InStr(dong(i), "=")
         If p > 1 Then
@@ -23,51 +24,87 @@ Public Function DC_DocCauHinh(ByVal khoa As String, Optional ByVal macDinh As St
 End Function
 
 Public Sub DC_GhiCauHinh(ByVal khoa As String, ByVal giaTri As String)
-    Dim dong() As String, i As Long, p As Long, kq As String, daCo As Boolean
-    Dim txt As String
-    txt = DocUtf8(DC_CAUHINH)
-    giaTri = Replace(Replace(giaTri, vbCr, " "), vbLf, " ")
+    DC_GhiNhieuCauHinh Array(khoa, giaTri)
+End Sub
+
+' ds = Array("KHOA1", gt1, "KHOA2", gt2, ...)
+Public Sub DC_GhiNhieuCauHinh(ByVal ds As Variant)
+    Dim dong() As String, i As Long, p As Long, kq As String, txt As String, ok As Boolean
+    Dim k As Long, nK As Long, khoa() As String, gt() As String, daCo() As Boolean, ten As String
+    nK = (UBound(ds) - LBound(ds) + 1) \ 2
+    If nK <= 0 Then Exit Sub
+    ReDim khoa(1 To nK): ReDim gt(1 To nK): ReDim daCo(1 To nK)
+    For k = 1 To nK
+        khoa(k) = CStr(ds(LBound(ds) + (k - 1) * 2))
+        gt(k) = Replace(Replace(CStr(ds(LBound(ds) + (k - 1) * 2 + 1)), vbCr, " "), vbLf, " ")
+    Next k
+    txt = DocUtf8(DC_CAUHINH, ok)
+    If Not ok Then Exit Sub                       ' file co nhung doc loi -> khong ghi de
     If Len(txt) > 0 Then
         dong = Split(Replace(txt, vbCr, ""), vbLf)
         For i = LBound(dong) To UBound(dong)
             If Len(Trim$(dong(i))) > 0 Then
                 p = InStr(dong(i), "=")
                 If p > 1 Then
-                    If StrComp(Trim$(Left$(dong(i), p - 1)), khoa, vbTextCompare) = 0 Then
-                        dong(i) = khoa & "=" & giaTri
-                        daCo = True
-                    End If
+                    ten = Trim$(Left$(dong(i), p - 1))
+                    For k = 1 To nK
+                        If StrComp(ten, khoa(k), vbTextCompare) = 0 Then
+                            dong(i) = khoa(k) & "=" & gt(k)
+                            daCo(k) = True
+                            Exit For
+                        End If
+                    Next k
                 End If
                 kq = kq & dong(i) & vbCrLf
             End If
         Next i
     End If
-    If Not daCo Then kq = kq & khoa & "=" & giaTri & vbCrLf
+    For k = 1 To nK
+        If Not daCo(k) Then kq = kq & khoa(k) & "=" & gt(k) & vbCrLf
+    Next k
     GhiUtf8 DC_CAUHINH, kq
 End Sub
 
-Private Function DocUtf8(ByVal path As String) As String
+' ok = False khi file CO nhung khong doc duoc (bi khoa...). File chua co -> ok = True, tra "".
+Private Function DocUtf8(ByVal path As String, ByRef ok As Boolean) As String
     Dim st As Object
+    ok = True
     If Len(Dir$(path)) = 0 Then Exit Function
+    ok = False
     On Error Resume Next
     Set st = CreateObject("ADODB.Stream")
+    If st Is Nothing Then Exit Function
     st.Type = 2: st.Charset = "utf-8": st.Open
     st.LoadFromFile path
-    If Err.Number = 0 Then DocUtf8 = st.ReadText(-1)
+    If Err.Number = 0 Then
+        DocUtf8 = st.ReadText(-1)
+        If Err.Number = 0 Then ok = True
+    End If
     st.Close
+    Err.Clear
 End Function
 
 Private Sub GhiUtf8(ByVal path As String, ByVal txt As String)
-    Dim st As Object, thu As String
+    Dim st As Object, thu As String, tmp As String, loi As String
     On Error Resume Next
     thu = Left$(path, InStrRev(path, "\") - 1)
     If Len(Dir$(thu, vbDirectory)) = 0 Then MkDir thu
+    tmp = path & ".tmp"
+    If Len(Dir$(tmp)) > 0 Then Kill tmp
+    Err.Clear
     Set st = CreateObject("ADODB.Stream")
     st.Type = 2: st.Charset = "utf-8": st.Open
     st.WriteText txt
-    st.SaveToFile path, 2          ' 2 = ghi de
+    st.SaveToFile tmp, 2
     st.Close
     If Err.Number <> 0 Then
-        MsgBox "Khong luu duoc thiet lap: " & path & vbCrLf & Err.Description, vbExclamation, "DiaChinhVL"
+        loi = Err.Description
+    Else
+        If Len(Dir$(path)) > 0 Then Kill path
+        If Err.Number = 0 Then Name tmp As path
+        If Err.Number <> 0 Then loi = Err.Description
+    End If
+    If Len(loi) > 0 Then
+        MsgBox "Khong luu duoc thiet lap: " & path & vbCrLf & loi, vbExclamation, "DiaChinhVL"
     End If
 End Sub
