@@ -1,0 +1,671 @@
+'============================================================
+' modKKBieu - XUAT BIEU KIEM KE theo TT 08/2024 (SUA 12/11)
+'   Nguon so lieu: C:\DiaChinhVL\CSDL\<to>_KhoanhTT08.txt (tao tu frmKK08)
+'   - KKB_XuatPL3  : Phu luc III - Danh sach cac khoanh dat (Excel)
+'   - KKB_XuatB01  : Bieu 01/TKKK - Thong ke, kiem ke dien tich dat dai (Excel)
+'       hang = loai dat (phan cap PL II), cot = doi tuong su dung / quan ly
+'       don vi ha, lam tron 0,01 (cap xa) - PL VI muc VI.3
+'============================================================
+Option Explicit
+
+Private bRows As Collection            ' moi phan tu: Array(stt, ten, ma, leafCSV)
+Private bGhiChu As String              ' SUA 13/11: ghi chu gop to / dien tich bi loai
+
+' Ghi chu cua lan doc gan nhat (de noi vao thong bao)
+Public Function KKB_GhiChu() As String
+    If Len(bGhiChu) > 0 Then KKB_GhiChu = vbCrLf & bGhiChu
+End Function
+
+' Doc du lieu khoanh: tra ve so khoanh; dt(maLD|maDT) cong don (m2)
+' SUA 13/11: Gop cac to = CHI cac file *_KhoanhTT08.txt co ban ve .dgn cung ten
+'            trong THU MUC cua ban ve dang mo (tranh lan to cua xa khac).
+Private Function KKB_Doc(ByVal gopTatCa As Boolean, ByVal dt As Object, ByVal dsK As Collection) As Long
+    Dim thu As String, f As String, ten As String, i As Long, thuDgn As String, dsTo As String, nTo As Long, nBo As Long
+    thu = "C:\DiaChinhVL\CSDL\"
+    bGhiChu = ""
+    On Error Resume Next
+    ten = ActiveDesignFile.Name
+    thuDgn = ActiveDesignFile.Path
+    On Error GoTo 0
+    If Len(thuDgn) > 0 And Right$(thuDgn, 1) <> "\" Then thuDgn = thuDgn & "\"
+    If gopTatCa Then
+        f = Dir$(thu & "*_KhoanhTT08.txt")
+        Do While Len(f) > 0
+            ten = Left$(f, Len(f) - Len("_KhoanhTT08.txt"))
+            If KKB_CoDgn(thuDgn, ten) Then
+                KKB_Doc = KKB_Doc + KKB_DocFile(thu & f, dt, dsK, ten)
+                nTo = nTo + 1
+                dsTo = dsTo & IIf(Len(dsTo) > 0, ", ", "") & ten
+            Else
+                nBo = nBo + 1
+            End If
+            f = Dir$()
+        Loop
+        bGhiChu = "G" & ChrW(7897) & "p " & nTo & " t" & ChrW(7901) & " (c" & ChrW(249) & "ng th" & ChrW(432) & " m" & ChrW(7909) & "c b" & ChrW(7843) & "n v" & ChrW(7869) & "): " & dsTo
+        If nBo > 0 Then bGhiChu = bGhiChu & vbCrLf & "B" & ChrW(7887) & " qua " & nBo & " file c" & ChrW(7911) & "a t" & ChrW(7901) & " kh" & ChrW(225) & "c th" & ChrW(432) & " m" & ChrW(7909) & "c."
+    Else
+        i = InStrRev(ten, "."): If i > 0 Then ten = Left$(ten, i - 1)
+        f = thu & ten & "_KhoanhTT08.txt"
+        If Len(Dir$(f)) > 0 Then KKB_Doc = KKB_DocFile(f, dt, dsK, ten)
+    End If
+    KKB_KiemTra dt, dsK
+End Function
+
+Private Function KKB_CoDgn(ByVal thuDgn As String, ByVal ten As String) As Boolean
+    Dim e As Variant
+    If Len(thuDgn) = 0 Then Exit Function
+    On Error Resume Next
+    For Each e In Array(".dgn", ".DGN", ".Dgn")
+        If Len(Dir$(thuDgn & ten & e)) > 0 Then KKB_CoDgn = True: Exit Function
+    Next e
+End Function
+
+' Canh bao: dien tich co ma LD ngoai bang phan cap (bi loai khoi bieu), STT trung
+Private Sub KKB_KiemTra(ByVal dt As Object, ByVal dsK As Collection)
+    Dim ds As String, k As Variant, a() As String, loai As Double, maLa As String, d As Object, i As Long, x As Variant, nTrung As Long
+    ds = "," & KKB_TatCaLa() & ","
+    For Each k In dt.Keys
+        a = Split(k, "|")
+        If InStr(ds, "," & a(0) & ",") = 0 Then
+            loai = loai + dt(k)
+            If InStr("," & maLa & ",", "," & a(0) & ",") = 0 Then maLa = maLa & IIf(Len(maLa) > 0, ",", "") & a(0)
+        End If
+    Next k
+    If loai > 0 Then bGhiChu = bGhiChu & IIf(Len(bGhiChu) > 0, vbCrLf, "") & "C" & ChrW(7842) & "NH B" & ChrW(193) & "O: " & Format$(loai, "0.0") & " m2 c" & ChrW(243) & " m" & ChrW(227) & " L" & ChrW(272) & " ngo" & ChrW(224) & "i b" & ChrW(7843) & "ng (" & maLa & ") KH" & ChrW(212) & "NG v" & ChrW(224) & "o bi" & ChrW(7875) & "u."
+    Set d = CreateObject("Scripting.Dictionary")
+    For i = 1 To dsK.Count
+        x = dsK.Item(i)
+        If d.Exists(x(3)) Then nTrung = nTrung + 1 Else d.Add x(3), 1
+    Next i
+    If nTrung > 0 Then bGhiChu = bGhiChu & IIf(Len(bGhiChu) > 0, vbCrLf, "") & "C" & ChrW(7842) & "NH B" & ChrW(193) & "O: " & nTrung & " STT khoanh tr" & ChrW(249) & "ng gi" & ChrW(7919) & "a c" & ChrW(225) & "c t" & ChrW(7901) & " - " & ChrW(273) & ChrW(7863) & "t 'STT b" & ChrW(7855) & "t " & ChrW(273) & ChrW(7847) & "u' cho t" & ChrW(7915) & "ng t" & ChrW(7901) & " r" & ChrW(7891) & "i t" & ChrW(7841) & "o khoanh l" & ChrW(7841) & "i."
+End Sub
+
+Private Function KKB_TatCaLa() As String
+    KKB_TatCaLa = "LUC,LUK,HNK,CLN,RDD,RPH,RSX,RSN,NTS,CNT,LMU,NKH," & _
+                  "ONT,ODT,TSC,CQP,CAN,DVH,DXH,DYT,DGD,DTT,DKH,DMT,DKT,DNG,DSK,SKK,SKN,SCT,TMD,SKC,SKS," & _
+                  "DGT,DTL,DCT,DPC,DDD,DRA,DNL,DBV,DCH,DKV,TON,TIN,NTD,MNC,SON,PNK,CGT,BCS,DCS,NCS,MCS"
+End Function
+
+Private Function KKB_DocFile(ByVal path As String, ByVal dt As Object, ByVal dsK As Collection, ByVal tenTo As String) As Long
+    Dim f As Integer, s As String, a() As String, key As String
+    On Error Resume Next
+    f = FreeFile
+    Open path For Input As #f
+    If Err.Number <> 0 Then Err.Clear: Exit Function
+    Do While Not EOF(f)
+        Line Input #f, s
+        a = Split(s, "|")
+        If UBound(a) >= 3 Then
+            If IsNumeric(a(0)) Then
+                key = UCase$(Trim$(a(1))) & "|" & UCase$(Trim$(a(2)))
+                If dt.Exists(key) Then dt(key) = dt(key) + Val(Replace(a(3), ",", ".")) Else dt.Add key, Val(Replace(a(3), ",", "."))
+                dsK.Add Array(Trim$(a(1)), Trim$(a(2)), Val(Replace(a(3), ",", ".")), Trim$(a(0)), tenTo)
+                KKB_DocFile = KKB_DocFile + 1
+            End If
+        End If
+    Loop
+    Close #f
+End Function
+
+' ------------------- PHU LUC III -------------------
+Public Function KKB_XuatPL3(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y file *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh + " & ChrW(273) & ChrW(225) & "nh s" & ChrW(7889) & " + v" & ChrW(7869) & " nh" & ChrW(227) & "n' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+
+    Dim xl As Object, wb As Object, ws As Object, v() As Variant, i As Long, a As Variant
+    On Error Resume Next
+    Set xl = CreateObject("Excel.Application")
+    If xl Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    Set wb = xl.Workbooks.Add
+    Set ws = wb.Worksheets(1)
+    ws.Name = "PhuLucIII"
+    Err.Clear
+    ws.Cells(1, 1).Value = "Ph" & ChrW(7909) & " l" & ChrW(7909) & "c III:"
+    ws.Cells(2, 1).Value = "DANH S" & ChrW(193) & "CH C" & ChrW(193) & "C KHOANH " & ChrW(272) & ChrW(7844) & "T TH" & ChrW(7888) & "NG K" & ChrW(202) & ", KI" & ChrW(7874) & "M K" & ChrW(202) & " " & ChrW(272) & ChrW(7844) & "T " & ChrW(272) & "AI"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)"
+    ws.Cells(4, 1).Value = "X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(5, 1).Value = "(Ban h" & ChrW(224) & "nh k" & ChrW(232) & "m theo Th" & ChrW(244) & "ng t" & ChrW(432) & " s" & ChrW(7889) & " 08/2024/TT-BTNMT ng" & ChrW(224) & "y 31 th" & ChrW(225) & "ng 7 n" & ChrW(259) & "m 2024 c" & ChrW(7911) & "a B" & ChrW(7897) & " tr" & ChrW(432) & ChrW(7903) & "ng B" & ChrW(7897) & " T" & ChrW(224) & "i nguy" & ChrW(234) & "n v" & ChrW(224) & " M" & ChrW(244) & "i tr" & ChrW(432) & ChrW(7901) & "ng)"
+    Dim hd As Variant
+    hd = Array("Th" & ChrW(7913) & " t" & ChrW(7921) & " khoanh " & ChrW(273) & ChrW(7845) & "t", "Di" & ChrW(7879) & "n t" & ChrW(237) & "ch (m2)", "M" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t hi" & ChrW(7879) & "n tr" & ChrW(7841) & "ng", "M" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c", _
+               "M" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t s" & ChrW(7917) & " d" & ChrW(7909) & "ng k" & ChrW(7871) & "t h" & ChrW(7907) & "p", "M" & ChrW(227) & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng hi" & ChrW(7879) & "n tr" & ChrW(7841) & "ng", "M" & ChrW(227) & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c", _
+               "M" & ChrW(227) & " khu v" & ChrW(7921) & "c t" & ChrW(7893) & "ng h" & ChrW(7907) & "p", "Ghi ch" & ChrW(250))
+    For i = 0 To UBound(hd)
+        ws.Cells(7, i + 1).Value = hd(i)
+    Next i
+    ReDim v(1 To dsK.Count, 1 To 9)
+    For i = 1 To dsK.Count
+        a = dsK.Item(i)
+        v(i, 1) = a(3)                     ' STT tren ban do
+        v(i, 2) = a(2)
+        v(i, 3) = a(0)
+        v(i, 6) = a(1)
+        v(i, 9) = "T" & ChrW(7901) & " " & a(4)
+    Next i
+    ws.Range(ws.Cells(8, 1), ws.Cells(7 + dsK.Count, 9)).Value = v
+    KKB_TrinhBay ws, 7, 7 + dsK.Count, 9
+    ws.Cells(9 + dsK.Count, 2).Value = "Ng" & ChrW(432) & ChrW(7901) & "i l" & ChrW(7853) & "p bi" & ChrW(7875) & "u"
+    ws.Cells(9 + dsK.Count, 7).Value = "TM. " & ChrW(7910) & "y ban nh" & ChrW(226) & "n d" & ChrW(226) & "n (c" & ChrW(7845) & "p x" & ChrW(227) & ")"
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Ph" & ChrW(7909) & " l" & ChrW(7909) & "c III: " & dsK.Count & " khoanh " & ChrW(273) & ChrW(7845) & "t (Excel " & ChrW(273) & "ang m" & ChrW(7903) & ", b" & ChrW(7841) & "n t" & ChrW(7921) & " l" & ChrW(432) & "u file)."
+    KKB_XuatPL3 = dsK.Count
+End Function
+
+' ------------------- BIEU 01/TKKK -------------------
+Public Function KKB_XuatB01(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y file *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh + " & ChrW(273) & ChrW(225) & "nh s" & ChrW(7889) & " + v" & ChrW(7869) & " nh" & ChrW(227) & "n' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+
+    KKB_LapHang
+    ' cot doi tuong: ma* = tong nhom
+    Dim cot As Variant, tenCot As Variant
+    cot = Array("CNC*", "CNV", "CNN", "TCC*", "TCN", "TSN", "TXH", "TKT", "TKH", "TTG", "CDS", "TNG", "NGV", "TVN", _
+                "TCQ", "TSQ", "KTQ", "CDQ")
+    tenCot = Array("C" & ChrW(225) & " nh" & ChrW(226) & "n (CNC)", "C" & ChrW(225) & " nh" & ChrW(226) & "n trong n" & ChrW(432) & ChrW(7899) & "c (CNV)", "Ng" & ChrW(432) & ChrW(7901) & "i VN " & ChrW(273) & ChrW(7883) & "nh c" & ChrW(432) & " " & ChrW(7903) & " NN (CNN)", _
+                   "T" & ChrW(7893) & " ch" & ChrW(7913) & "c trong n" & ChrW(432) & ChrW(7899) & "c (TCC)", "CQ nh" & ChrW(224) & " n" & ChrW(432) & ChrW(7899) & "c, " & ChrW(273) & ChrW(7843) & "ng, v" & ChrW(361) & " trang (TCN)", ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " s" & ChrW(7921) & " nghi" & ChrW(7879) & "p c" & ChrW(244) & "ng l" & ChrW(7853) & "p (TSN)", _
+                   "T" & ChrW(7893) & " ch" & ChrW(7913) & "c x" & ChrW(227) & " h" & ChrW(7897) & "i (TXH)", "T" & ChrW(7893) & " ch" & ChrW(7913) & "c kinh t" & ChrW(7871) & " (TKT)", "T" & ChrW(7893) & " ch" & ChrW(7913) & "c kh" & ChrW(225) & "c (TKH)", _
+                   "T" & ChrW(7893) & " ch" & ChrW(7913) & "c t" & ChrW(244) & "n gi" & ChrW(225) & "o (TTG)", "C" & ChrW(7897) & "ng " & ChrW(273) & ChrW(7891) & "ng d" & ChrW(226) & "n c" & ChrW(432) & " (CDS)", "TC n" & ChrW(432) & ChrW(7899) & "c ngo" & ChrW(224) & "i ngo" & ChrW(7841) & "i giao (TNG)", _
+                   "Ng" & ChrW(432) & ChrW(7901) & "i g" & ChrW(7889) & "c VN " & ChrW(273) & ChrW(7883) & "nh c" & ChrW(432) & " NN (NGV)", "TC KT v" & ChrW(7889) & "n n" & ChrW(432) & ChrW(7899) & "c ngo" & ChrW(224) & "i (TVN)", _
+                   "QL: CQ nh" & ChrW(224) & " n" & ChrW(432) & ChrW(7899) & "c (TCQ)", "QL: " & ChrW(272) & "V s" & ChrW(7921) & " nghi" & ChrW(7879) & "p (TSQ)", "QL: T" & ChrW(7893) & " ch" & ChrW(7913) & "c kinh t" & ChrW(7871) & " (KTQ)", "QL: C" & ChrW(7897) & "ng " & ChrW(273) & ChrW(7891) & "ng (CDQ)")
+
+    ' cong don theo (leaf, cotDT): dtLeaf(ma)(cot)
+    Dim i As Long, j As Long, r As Variant, leafs() As String, tong As Double, giaTri As Double
+    Dim nR As Long
+    nR = bRows.Count
+    Dim v() As Variant
+    ReDim v(1 To nR, 1 To 3 + 1 + UBound(cot) + 1)
+    For i = 1 To nR
+        r = bRows.Item(i)
+        v(i, 1) = r(0): v(i, 2) = r(1): v(i, 3) = r(2)
+        leafs = Split(r(3), ",")
+        tong = KKB_CongHa(dt, leafs, "")
+        If tong > 0 Then v(i, 4) = tong
+        For j = 0 To UBound(cot)
+            giaTri = KKB_CongHa(dt, leafs, CStr(cot(j)))
+            If giaTri > 0 Then v(i, 5 + j) = giaTri
+        Next j
+    Next i
+
+    Dim xl As Object, wb As Object, ws As Object
+    On Error Resume Next
+    Set xl = CreateObject("Excel.Application")
+    If xl Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    Set wb = xl.Workbooks.Add
+    Set ws = wb.Worksheets(1)
+    ws.Name = "Bieu01"
+    Err.Clear
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 01/TKKK"
+    ws.Cells(2, 1).Value = "TH" & ChrW(7888) & "NG K" & ChrW(202) & ", KI" & ChrW(7874) & "M K" & ChrW(202) & " DI" & ChrW(7878) & "N T" & ChrW(205) & "CH " & ChrW(272) & ChrW(7844) & "T " & ChrW(272) & "AI"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)"
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " b" & ChrW(225) & "o c" & ChrW(225) & "o - X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(5, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " t" & ChrW(237) & "nh: ha (l" & ChrW(224) & "m tr" & ChrW(242) & "n 0,01) - t" & ChrW(7893) & "ng h" & ChrW(7907) & "p t" & ChrW(7915) & " danh s" & ChrW(225) & "ch khoanh " & ChrW(273) & ChrW(7845) & "t TT 08/2024"
+    ws.Cells(7, 1).Value = "Th" & ChrW(7913) & " t" & ChrW(7921)
+    ws.Cells(7, 2).Value = "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t"
+    ws.Cells(7, 3).Value = "M" & ChrW(227)
+    ws.Cells(7, 4).Value = "T" & ChrW(7893) & "ng di" & ChrW(7879) & "n t" & ChrW(237) & "ch"
+    For j = 0 To UBound(cot)
+        ws.Cells(7, 5 + j).Value = tenCot(j)
+    Next j
+    ws.Range(ws.Cells(8, 1), ws.Cells(7 + nR, 4 + UBound(cot) + 1)).Value = v
+    ws.Range(ws.Cells(8, 4), ws.Cells(7 + nR, 4 + UBound(cot) + 1)).NumberFormat = "#,##0.00"
+    KKB_TrinhBay ws, 7, 7 + nR, 4 + UBound(cot) + 1
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Bi" & ChrW(7875) & "u 01/TKKK t" & ChrW(7915) & " " & n & " khoanh " & ChrW(273) & ChrW(7845) & "t (Excel " & ChrW(273) & "ang m" & ChrW(7903) & ", b" & ChrW(7841) & "n t" & ChrW(7921) & " l" & ChrW(432) & "u file)."
+    KKB_XuatB01 = nR
+End Function
+
+' cong dien tich (m2) cua cac ma leaf theo cot doi tuong ("" = moi doi tuong)
+Private Function KKB_Cong(ByVal dt As Object, leafs() As String, ByVal cotDT As String) As Double
+    Dim k As Variant, a() As String, i As Long, okLD As Boolean, okDT As Boolean, md As String
+    For Each k In dt.Keys
+        a = Split(k, "|")
+        okLD = False
+        For i = 0 To UBound(leafs)
+            If a(0) = leafs(i) Then okLD = True: Exit For
+        Next i
+        If okLD Then
+            If Len(cotDT) = 0 Then
+                okDT = True
+            Else
+                md = a(1)
+                Select Case cotDT
+                    Case "CNC*": okDT = (md = "CNC" Or md = "CNV" Or md = "CNN")
+                    Case "TCC*": okDT = (md = "TCC" Or md = "TCN" Or md = "TSN" Or md = "TXH" Or md = "TKT" Or md = "TKH")
+                    Case Else:   okDT = (md = cotDT)
+                End Select
+            End If
+            If okDT Then KKB_Cong = KKB_Cong + dt(k)
+        End If
+    Next k
+End Function
+
+' SUA 13/11: cong dien tich (ha) - lam tron TUNG O (ma LD | ma DT) roi moi cong,
+' de dong nhom = tong cac dong con va cot tong = tong cac cot.
+Private Function KKB_CongHa(ByVal dt As Object, leafs() As String, ByVal cotDT As String) As Double
+    Dim k As Variant, a() As String, i As Long, okLD As Boolean, okDT As Boolean, md As String, t As Double
+    For Each k In dt.Keys
+        a = Split(k, "|")
+        okLD = False
+        For i = 0 To UBound(leafs)
+            If a(0) = leafs(i) Then okLD = True: Exit For
+        Next i
+        If okLD Then
+            If Len(cotDT) = 0 Then
+                okDT = True
+            Else
+                md = a(1)
+                Select Case cotDT
+                    Case "CNC*": okDT = (md = "CNC" Or md = "CNV" Or md = "CNN")
+                    Case "TCC*": okDT = (md = "TCC" Or md = "TCN" Or md = "TSN" Or md = "TXH" Or md = "TKT" Or md = "TKH")
+                    Case Else:   okDT = (md = cotDT)
+                End Select
+            End If
+            If okDT Then t = t + KKB_Ha(dt(k))
+        End If
+    Next k
+    KKB_CongHa = Int(t * 100# + 0.5) / 100#
+End Function
+
+Private Function KKB_Ha(ByVal m2 As Double) As Double
+    KKB_Ha = Int(m2 / 10000# * 100# + 0.5) / 100#
+End Function
+
+Private Sub KKB_Them(ByVal stt As String, ByVal ten As String, ByVal ma As String, ByVal leafCSV As String)
+    bRows.Add Array(stt, ten, ma, leafCSV)
+End Sub
+
+' Phan cap loai dat Bieu 01 (PL II TT08). leafCSV = cac ma cong don.
+Private Sub KKB_LapHang()
+    Dim NNP As String, PNN As String, CSDs As String
+    NNP = "LUC,LUK,HNK,CLN,RDD,RPH,RSX,RSN,NTS,CNT,LMU,NKH"
+    PNN = "ONT,ODT,TSC,CQP,CAN,DVH,DXH,DYT,DGD,DTT,DKH,DMT,DKT,DNG,DSK,SKK,SKN,SCT,TMD,SKC,SKS," & _
+          "DGT,DTL,DCT,DPC,DDD,DRA,DNL,DBV,DCH,DKV,TON,TIN,NTD,MNC,SON,PNK"
+    CSDs = "CGT,BCS,DCS,NCS,MCS"
+    Set bRows = New Collection
+    KKB_Them "", "T" & ChrW(7893) & "ng di" & ChrW(7879) & "n t" & ChrW(237) & "ch " & ChrW(273) & ChrW(7845) & "t c" & ChrW(7911) & "a " & ChrW(273) & ChrW(417) & "n v" & ChrW(7883) & " h" & ChrW(224) & "nh ch" & ChrW(237) & "nh", "", NNP & "," & PNN & "," & CSDs
+    KKB_Them "I", "Nh" & ChrW(243) & "m " & ChrW(273) & ChrW(7845) & "t n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p", "NNP", NNP
+    KKB_Them "1", ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(7857) & "ng n" & ChrW(259) & "m", "CHN", "LUC,LUK,HNK"
+    KKB_Them "1.1", ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng l" & ChrW(250) & "a", "LUA", "LUC,LUK"
+    KKB_Them "1.1.1", ChrW(272) & ChrW(7845) & "t chuy" & ChrW(234) & "n tr" & ChrW(7891) & "ng l" & ChrW(250) & "a", "LUC", "LUC"
+    KKB_Them "1.1.2", ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng l" & ChrW(250) & "a c" & ChrW(242) & "n l" & ChrW(7841) & "i", "LUK", "LUK"
+    KKB_Them "1.2", ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(7857) & "ng n" & ChrW(259) & "m kh" & ChrW(225) & "c", "HNK", "HNK"
+    KKB_Them "2", ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y l" & ChrW(226) & "u n" & ChrW(259) & "m", "CLN", "CLN"
+    KKB_Them "3", ChrW(272) & ChrW(7845) & "t l" & ChrW(226) & "m nghi" & ChrW(7879) & "p", "LNP", "RDD,RPH,RSX,RSN"
+    KKB_Them "3.1", ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng " & ChrW(273) & ChrW(7863) & "c d" & ChrW(7909) & "ng", "RDD", "RDD"
+    KKB_Them "3.2", ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng ph" & ChrW(242) & "ng h" & ChrW(7897), "RPH", "RPH"
+    KKB_Them "3.3", ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng s" & ChrW(7843) & "n xu" & ChrW(7845) & "t", "RSX", "RSX,RSN"
+    KKB_Them "", "Trong " & ChrW(273) & ChrW(243) & ": " & ChrW(273) & ChrW(7845) & "t r" & ChrW(7915) & "ng SX l" & ChrW(224) & " r" & ChrW(7915) & "ng t" & ChrW(7921) & " nhi" & ChrW(234) & "n", "RSN", "RSN"
+    KKB_Them "4", ChrW(272) & ChrW(7845) & "t nu" & ChrW(244) & "i tr" & ChrW(7891) & "ng th" & ChrW(7911) & "y s" & ChrW(7843) & "n", "NTS", "NTS"
+    KKB_Them "5", ChrW(272) & ChrW(7845) & "t ch" & ChrW(259) & "n nu" & ChrW(244) & "i t" & ChrW(7853) & "p trung", "CNT", "CNT"
+    KKB_Them "6", ChrW(272) & ChrW(7845) & "t l" & ChrW(224) & "m mu" & ChrW(7889) & "i", "LMU", "LMU"
+    KKB_Them "7", ChrW(272) & ChrW(7845) & "t n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c", "NKH", "NKH"
+    KKB_Them "II", "Nh" & ChrW(243) & "m " & ChrW(273) & ChrW(7845) & "t phi n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p", "PNN", PNN
+    KKB_Them "1", ChrW(272) & ChrW(7845) & "t " & ChrW(7903), "OTC", "ONT,ODT"
+    KKB_Them "1.1", ChrW(272) & ChrW(7845) & "t " & ChrW(7903) & " t" & ChrW(7841) & "i n" & ChrW(244) & "ng th" & ChrW(244) & "n", "ONT", "ONT"
+    KKB_Them "1.2", ChrW(272) & ChrW(7845) & "t " & ChrW(7903) & " t" & ChrW(7841) & "i " & ChrW(273) & ChrW(244) & " th" & ChrW(7883), "ODT", "ODT"
+    KKB_Them "2", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng tr" & ChrW(7909) & " s" & ChrW(7903) & " c" & ChrW(417) & " quan", "TSC", "TSC"
+    KKB_Them "3", ChrW(272) & ChrW(7845) & "t qu" & ChrW(7889) & "c ph" & ChrW(242) & "ng, an ninh", "CQA", "CQP,CAN"
+    KKB_Them "3.1", ChrW(272) & ChrW(7845) & "t qu" & ChrW(7889) & "c ph" & ChrW(242) & "ng", "CQP", "CQP"
+    KKB_Them "3.2", ChrW(272) & ChrW(7845) & "t an ninh", "CAN", "CAN"
+    KKB_Them "4", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(244) & "ng tr" & ChrW(236) & "nh s" & ChrW(7921) & " nghi" & ChrW(7879) & "p", "DSN", "DVH,DXH,DYT,DGD,DTT,DKH,DMT,DKT,DNG,DSK"
+    KKB_Them "4.1", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " v" & ChrW(259) & "n h" & ChrW(243) & "a", "DVH", "DVH"
+    KKB_Them "4.2", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " x" & ChrW(227) & " h" & ChrW(7897) & "i", "DXH", "DXH"
+    KKB_Them "4.3", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " y t" & ChrW(7871), "DYT", "DYT"
+    KKB_Them "4.4", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " gi" & ChrW(225) & "o d" & ChrW(7909) & "c - " & ChrW(273) & ChrW(224) & "o t" & ChrW(7841) & "o", "DGD", "DGD"
+    KKB_Them "4.5", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " th" & ChrW(7875) & " d" & ChrW(7909) & "c th" & ChrW(7875) & " thao", "DTT", "DTT"
+    KKB_Them "4.6", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " KH v" & ChrW(224) & " CN", "DKH", "DKH"
+    KKB_Them "4.7", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " m" & ChrW(244) & "i tr" & ChrW(432) & ChrW(7901) & "ng", "DMT", "DMT"
+    KKB_Them "4.8", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " kh" & ChrW(237) & " t" & ChrW(432) & ChrW(7907) & "ng th" & ChrW(7911) & "y v" & ChrW(259) & "n", "DKT", "DKT"
+    KKB_Them "4.9", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(417) & " s" & ChrW(7903) & " ngo" & ChrW(7841) & "i giao", "DNG", "DNG"
+    KKB_Them "4.10", ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng CT s" & ChrW(7921) & " nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c", "DSK", "DSK"
+    KKB_Them "5", ChrW(272) & ChrW(7845) & "t s" & ChrW(7843) & "n xu" & ChrW(7845) & "t, kinh doanh phi NN", "CSK", "SKK,SKN,SCT,TMD,SKC,SKS"
+    KKB_Them "5.1", ChrW(272) & ChrW(7845) & "t khu, c" & ChrW(7909) & "m c" & ChrW(244) & "ng nghi" & ChrW(7879) & "p", "SCC", "SKK,SKN,SCT"
+    KKB_Them "5.1.1", ChrW(272) & ChrW(7845) & "t khu c" & ChrW(244) & "ng nghi" & ChrW(7879) & "p", "SKK", "SKK"
+    KKB_Them "5.1.2", ChrW(272) & ChrW(7845) & "t c" & ChrW(7909) & "m c" & ChrW(244) & "ng nghi" & ChrW(7879) & "p", "SKN", "SKN"
+    KKB_Them "5.1.3", ChrW(272) & ChrW(7845) & "t khu CNTT t" & ChrW(7853) & "p trung", "SCT", "SCT"
+    KKB_Them "5.2", ChrW(272) & ChrW(7845) & "t th" & ChrW(432) & ChrW(417) & "ng m" & ChrW(7841) & "i, d" & ChrW(7883) & "ch v" & ChrW(7909), "TMD", "TMD"
+    KKB_Them "5.3", ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " s" & ChrW(7843) & "n xu" & ChrW(7845) & "t phi NN", "SKC", "SKC"
+    KKB_Them "5.4", ChrW(272) & ChrW(7845) & "t ho" & ChrW(7841) & "t " & ChrW(273) & ChrW(7897) & "ng kho" & ChrW(225) & "ng s" & ChrW(7843) & "n", "SKS", "SKS"
+    KKB_Them "6", ChrW(272) & ChrW(7845) & "t s" & ChrW(7917) & " d" & ChrW(7909) & "ng v" & ChrW(224) & "o m" & ChrW(7909) & "c " & ChrW(273) & ChrW(237) & "ch c" & ChrW(244) & "ng c" & ChrW(7897) & "ng", "CCC", "DGT,DTL,DCT,DPC,DDD,DRA,DNL,DBV,DCH,DKV"
+    KKB_Them "6.1", ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh giao th" & ChrW(244) & "ng", "DGT", "DGT"
+    KKB_Them "6.2", ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh th" & ChrW(7911) & "y l" & ChrW(7907) & "i", "DTL", "DTL"
+    KKB_Them "6.3", ChrW(272) & ChrW(7845) & "t CT c" & ChrW(7845) & "p n" & ChrW(432) & ChrW(7899) & "c, tho" & ChrW(225) & "t n" & ChrW(432) & ChrW(7899) & "c", "DCT", "DCT"
+    KKB_Them "6.4", ChrW(272) & ChrW(7845) & "t CT ph" & ChrW(242) & "ng, ch" & ChrW(7889) & "ng thi" & ChrW(234) & "n tai", "DPC", "DPC"
+    KKB_Them "6.5", ChrW(272) & ChrW(7845) & "t di t" & ChrW(237) & "ch, danh th" & ChrW(7855) & "ng, di s" & ChrW(7843) & "n", "DDD", "DDD"
+    KKB_Them "6.6", ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh x" & ChrW(7917) & " l" & ChrW(253) & " ch" & ChrW(7845) & "t th" & ChrW(7843) & "i", "DRA", "DRA"
+    KKB_Them "6.7", ChrW(272) & ChrW(7845) & "t CT n" & ChrW(259) & "ng l" & ChrW(432) & ChrW(7907) & "ng, chi" & ChrW(7871) & "u s" & ChrW(225) & "ng", "DNL", "DNL"
+    KKB_Them "6.8", ChrW(272) & ChrW(7845) & "t h" & ChrW(7841) & " t" & ChrW(7847) & "ng BCVT, CNTT", "DBV", "DBV"
+    KKB_Them "6.9", ChrW(272) & ChrW(7845) & "t ch" & ChrW(7907) & " d" & ChrW(226) & "n sinh, ch" & ChrW(7907) & " " & ChrW(273) & ChrW(7847) & "u m" & ChrW(7889) & "i", "DCH", "DCH"
+    KKB_Them "6.10", ChrW(272) & ChrW(7845) & "t khu vui ch" & ChrW(417) & "i, sinh ho" & ChrW(7841) & "t c" & ChrW(7897) & "ng " & ChrW(273) & ChrW(7891) & "ng", "DKV", "DKV"
+    KKB_Them "7", ChrW(272) & ChrW(7845) & "t t" & ChrW(244) & "n gi" & ChrW(225) & "o", "TON", "TON"
+    KKB_Them "8", ChrW(272) & ChrW(7845) & "t t" & ChrW(237) & "n ng" & ChrW(432) & ChrW(7905) & "ng", "TIN", "TIN"
+    KKB_Them "9", ChrW(272) & ChrW(7845) & "t ngh" & ChrW(297) & "a trang, nh" & ChrW(224) & " tang l" & ChrW(7877) & "...", "NTD", "NTD"
+    KKB_Them "10", ChrW(272) & ChrW(7845) & "t c" & ChrW(243) & " m" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c chuy" & ChrW(234) & "n d" & ChrW(249) & "ng", "TVC", "MNC,SON"
+    KKB_Them "10.1", "M" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c d" & ChrW(7841) & "ng ao, h" & ChrW(7891) & ", " & ChrW(273) & ChrW(7847) & "m, ph" & ChrW(225), "MNC", "MNC"
+    KKB_Them "10.2", "M" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c d" & ChrW(7841) & "ng s" & ChrW(244) & "ng, ng" & ChrW(242) & "i, k" & ChrW(234) & "nh...", "SON", "SON"
+    KKB_Them "11", ChrW(272) & ChrW(7845) & "t phi n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c", "PNK", "PNK"
+    KKB_Them "III", "Nh" & ChrW(243) & "m " & ChrW(273) & ChrW(7845) & "t ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng", "CSD", CSDs
+    KKB_Them "1", ChrW(272) & ChrW(7845) & "t thu h" & ChrW(7891) & "i ch" & ChrW(432) & "a giao, ch" & ChrW(432) & "a cho thu" & ChrW(234), "CGT", "CGT"
+    KKB_Them "2", ChrW(272) & ChrW(7845) & "t b" & ChrW(7857) & "ng ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng", "BCS", "BCS"
+    KKB_Them "3", ChrW(272) & ChrW(7845) & "t " & ChrW(273) & ChrW(7891) & "i n" & ChrW(250) & "i ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng", "DCS", "DCS"
+    KKB_Them "4", "N" & ChrW(250) & "i " & ChrW(273) & ChrW(225) & " kh" & ChrW(244) & "ng c" & ChrW(243) & " r" & ChrW(7915) & "ng c" & ChrW(226) & "y", "NCS", "NCS"
+    KKB_Them "5", ChrW(272) & ChrW(7845) & "t c" & ChrW(243) & " m" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng", "MCS", "MCS"
+End Sub
+
+' trinh bay don gian: dam dong tieu de bang, ke khung, rong cot
+Private Sub KKB_TrinhBay(ByVal ws As Object, ByVal rHd As Long, ByVal rCuoi As Long, ByVal nCot As Long)
+    On Error Resume Next
+    ws.Rows(rHd).Font.Bold = True
+    ws.Rows(rHd).WrapText = True
+    ws.Range(ws.Cells(rHd, 1), ws.Cells(rCuoi, nCot)).Borders.LineStyle = 1
+    ws.Cells(2, 1).Font.Bold = True
+    ws.Columns(2).ColumnWidth = 36
+    Dim i As Long
+    For i = 3 To nCot
+        ws.Columns(i).ColumnWidth = 11
+    Next i
+    ws.Columns(1).ColumnWidth = 7
+    Err.Clear
+End Sub
+
+' ===================== GOI TU MENU (SUA 12/11) =====================
+' Doc cau hinh da luu cua frmKK08, chay bieu tuong ung, bao ket qua.
+Public Sub KKB_Menu(ByVal ma As String)
+    Dim gop As Boolean, xa As String, huyen As String, tinh As String, tom As String, n As Long
+    gop = (DC_DocCauHinh("KK8_GOPTO", "1") = "1")
+    xa = DC_DocCauHinh("KK8_XA", "")
+    huyen = DC_DocCauHinh("KK8_HUYEN", "")
+    tinh = DC_DocCauHinh("KK8_TINH", "")
+    ShowStatus "Dang xuat bieu kiem ke ..."
+    Select Case ma
+        Case "KKBPL3": n = KKB_XuatPL3(gop, xa, huyen, tinh, tom)
+        Case "KKB01":  n = KKB_XuatB01(gop, xa, huyen, tinh, tom)
+        Case "KKB02":  n = KKB_XuatB02(gop, xa, huyen, tinh, tom)
+        Case "KKB03":  n = KKB_XuatB03(gop, xa, huyen, tinh, tom)
+        Case "KKB04":  n = KKB_XuatB04(gop, xa, huyen, tinh, tom)
+        Case "KKB05":  n = KKB_XuatB05(gop, xa, huyen, tinh, tom)
+        Case "KKB06":  n = KKB_XuatB06(gop, xa, huyen, tinh, tom)
+    End Select
+    ShowStatus ""
+    DC_ThongBao tom & KKB_GhiChu(), "Xu" & ChrW(7845) & "t bi" & ChrW(7875) & "u ki" & ChrW(7875) & "m k" & ChrW(234), IIf(n > 0, vbInformation, vbExclamation)
+End Sub
+
+' dem so khoanh theo leaf + cot doi tuong
+Private Function KKB_Dem(ByVal dsK As Collection, leafs() As String, ByVal cotDT As String) As Long
+    Dim i As Long, j As Long, a As Variant, okLD As Boolean, md As String, okDT As Boolean
+    For i = 1 To dsK.Count
+        a = dsK.Item(i)
+        okLD = False
+        For j = 0 To UBound(leafs)
+            If a(0) = leafs(j) Then okLD = True: Exit For
+        Next j
+        If okLD Then
+            If Len(cotDT) = 0 Then
+                okDT = True
+            Else
+                md = a(1)
+                Select Case cotDT
+                    Case "CNC*": okDT = (md = "CNC" Or md = "CNV" Or md = "CNN")
+                    Case "TCC*": okDT = (md = "TCC" Or md = "TCN" Or md = "TSN" Or md = "TXH" Or md = "TKT" Or md = "TKH")
+                    Case Else:   okDT = (md = cotDT)
+                End Select
+            End If
+            If okDT Then KKB_Dem = KKB_Dem + 1
+        End If
+    Next i
+End Function
+
+Private Function KKB_MoExcel(ByRef xl As Object, ByRef ws As Object, ByVal tenSheet As String) As Boolean
+    Dim wb As Object
+    On Error Resume Next
+    Set xl = CreateObject("Excel.Application")
+    If xl Is Nothing Then Exit Function
+    Set wb = xl.Workbooks.Add
+    Set ws = wb.Worksheets(1)
+    ws.Name = tenSheet
+    Err.Clear
+    KKB_MoExcel = True
+End Function
+
+' ------------------- BIEU 02/TKKK: SO LUONG doi tuong (tinh theo so khoanh) -------------------
+Public Function KKB_XuatB02(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+    KKB_LapHang
+    Dim cot As Variant
+    cot = Array("CNC*", "CNV", "CNN", "TCC*", "TCN", "TSN", "TXH", "TKT", "TKH", "TTG", "CDS", "TNG", "NGV", "TVN", _
+                "TCQ", "TSQ", "KTQ", "CDQ")
+    Dim i As Long, j As Long, r As Variant, leafs() As String, nR As Long, giaTri As Long
+    nR = bRows.Count
+    Dim v() As Variant
+    ReDim v(1 To nR, 1 To 4 + UBound(cot) + 1)
+    For i = 1 To nR
+        r = bRows.Item(i)
+        v(i, 1) = r(0): v(i, 2) = r(1): v(i, 3) = r(2)
+        leafs = Split(r(3), ",")
+        giaTri = KKB_Dem(dsK, leafs, "")
+        If giaTri > 0 Then v(i, 4) = giaTri
+        For j = 0 To UBound(cot)
+            giaTri = KKB_Dem(dsK, leafs, CStr(cot(j)))
+            If giaTri > 0 Then v(i, 5 + j) = giaTri
+        Next j
+    Next i
+    Dim xl As Object, ws As Object
+    If Not KKB_MoExcel(xl, ws, "Bieu02") Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    On Error Resume Next
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 02/TKKK"
+    ws.Cells(2, 1).Value = "TH" & ChrW(7888) & "NG K" & ChrW(202) & ", KI" & ChrW(7874) & "M K" & ChrW(202) & " " & ChrW(272) & ChrW(7888) & "I T" & ChrW(431) & ChrW(7906) & "NG S" & ChrW(7916) & " D" & ChrW(7908) & "NG " & ChrW(272) & ChrW(7844) & "T V" & ChrW(192) & " " & ChrW(272) & ChrW(7888) & "I T" & ChrW(431) & ChrW(7906) & "NG " & ChrW(272) & ChrW(431) & ChrW(7906) & "C GIAO QU" & ChrW(7842) & "N L" & ChrW(221) & " " & ChrW(272) & ChrW(7844) & "T"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)   X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " t" & ChrW(237) & "nh: S" & ChrW(7888) & " KHOANH " & ChrW(272) & ChrW(7844) & "T tr" & ChrW(234) & "n b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " ki" & ChrW(7875) & "m k" & ChrW(234) & " (tham kh" & ChrW(7843) & "o - bi" & ChrW(7875) & "u chu" & ChrW(7849) & "n t" & ChrW(237) & "nh theo s" & ChrW(7889) & " ng" & ChrW(432) & ChrW(7901) & "i/t" & ChrW(7893) & " ch" & ChrW(7913) & "c s" & ChrW(7917) & " d" & ChrW(7909) & "ng)"
+    ws.Cells(6, 1).Value = "Th" & ChrW(7913) & " t" & ChrW(7921): ws.Cells(6, 2).Value = "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t": ws.Cells(6, 3).Value = "M" & ChrW(227): ws.Cells(6, 4).Value = "T" & ChrW(7893) & "ng s" & ChrW(7889)
+    Dim tenCot As Variant
+    tenCot = Array("CNC", "CNV", "CNN", "TCC", "TCN", "TSN", "TXH", "TKT", "TKH", "TTG", "CDS", "TNG", "NGV", "TVN", "TCQ", "TSQ", "KTQ", "CDQ")
+    For j = 0 To UBound(cot)
+        ws.Cells(6, 5 + j).Value = tenCot(j)
+    Next j
+    ws.Range(ws.Cells(7, 1), ws.Cells(6 + nR, 4 + UBound(cot) + 1)).Value = v
+    KKB_TrinhBay ws, 6, 6 + nR, 4 + UBound(cot) + 1
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Bi" & ChrW(7875) & "u 02/TKKK (s" & ChrW(7889) & " l" & ChrW(432) & ChrW(7907) & "ng t" & ChrW(237) & "nh theo khoanh " & ChrW(273) & ChrW(7845) & "t) t" & ChrW(7915) & " " & n & " khoanh."
+    KKB_XuatB02 = nR
+End Function
+
+' ------------------- BIEU 03/TKKK: theo don vi hanh chinh (cap xa: 1 cot) -------------------
+Public Function KKB_XuatB03(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+    KKB_LapHang
+    Dim i As Long, r As Variant, leafs() As String, nR As Long, tong As Double
+    nR = bRows.Count
+    Dim v() As Variant
+    ReDim v(1 To nR, 1 To 5)
+    For i = 1 To nR
+        r = bRows.Item(i)
+        v(i, 1) = r(0): v(i, 2) = r(1): v(i, 3) = r(2)
+        leafs = Split(r(3), ",")
+        tong = KKB_CongHa(dt, leafs, "")
+        If tong > 0 Then v(i, 4) = tong: v(i, 5) = tong
+    Next i
+    Dim xl As Object, ws As Object
+    If Not KKB_MoExcel(xl, ws, "Bieu03") Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    On Error Resume Next
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 03/TKKK"
+    ws.Cells(2, 1).Value = "TH" & ChrW(7888) & "NG K" & ChrW(202) & ", KI" & ChrW(7874) & "M K" & ChrW(202) & " DI" & ChrW(7878) & "N T" & ChrW(205) & "CH " & ChrW(272) & ChrW(7844) & "T " & ChrW(272) & "AI THEO " & ChrW(272) & ChrW(416) & "N V" & ChrW(7882) & " H" & ChrW(192) & "NH CH" & ChrW(205) & "NH"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)   Huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " t" & ChrW(237) & "nh: ha. C" & ChrW(7845) & "p x" & ChrW(227) & " ch" & ChrW(7881) & " c" & ChrW(243) & " 1 c" & ChrW(7897) & "t; bi" & ChrW(7875) & "u c" & ChrW(7845) & "p huy" & ChrW(7879) & "n/t" & ChrW(7881) & "nh gh" & ChrW(233) & "p th" & ChrW(234) & "m c" & ChrW(7897) & "t c" & ChrW(225) & "c x" & ChrW(227) & " kh" & ChrW(225) & "c."
+    ws.Cells(6, 1).Value = "Th" & ChrW(7913) & " t" & ChrW(7921): ws.Cells(6, 2).Value = "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t": ws.Cells(6, 3).Value = "M" & ChrW(227)
+    ws.Cells(6, 4).Value = "T" & ChrW(7893) & "ng di" & ChrW(7879) & "n t" & ChrW(237) & "ch": ws.Cells(6, 5).Value = IIf(Len(xa) > 0, xa, "(x" & ChrW(227) & ")")
+    ws.Range(ws.Cells(7, 1), ws.Cells(6 + nR, 5)).Value = v
+    ws.Range(ws.Cells(7, 4), ws.Cells(6 + nR, 5)).NumberFormat = "#,##0.00"
+    KKB_TrinhBay ws, 6, 6 + nR, 5
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Bi" & ChrW(7875) & "u 03/TKKK (1 " & ChrW(273) & ChrW(417) & "n v" & ChrW(7883) & " h" & ChrW(224) & "nh ch" & ChrW(237) & "nh: " & xa & ")."
+    KKB_XuatB03 = nR
+End Function
+
+' ------------------- BIEU 04/TKKK: co cau dien tich -------------------
+Public Function KKB_XuatB04(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+    KKB_LapHang
+    Dim cot As Variant, tenCot As Variant
+    cot = Array("CNC*", "TCC*", "TTG", "CDS", "TNG", "NGV", "TVN", "TCQ", "TSQ", "KTQ", "CDQ")
+    tenCot = Array("C" & ChrW(225) & " nh" & ChrW(226) & "n (CNC)", "T" & ChrW(7893) & " ch" & ChrW(7913) & "c trong n" & ChrW(432) & ChrW(7899) & "c (TCC)", "TC t" & ChrW(244) & "n gi" & ChrW(225) & "o (TTG)", "C" & ChrW(7897) & "ng " & ChrW(273) & ChrW(7891) & "ng (CDS)", _
+                   "TC ngo" & ChrW(7841) & "i giao (TNG)", "G" & ChrW(7889) & "c VN " & ChrW(7903) & " NN (NGV)", "TCKT v" & ChrW(7889) & "n NN (TVN)", _
+                   "QL: TCQ", "QL: TSQ", "QL: KTQ", "QL: CDQ")
+    Dim i As Long, j As Long, r As Variant, leafs() As String, nR As Long, tong As Double, giaTri As Double, tongXa As Double
+    nR = bRows.Count
+    r = bRows.Item(1)
+    leafs = Split(r(3), ",")
+    tongXa = KKB_Cong(dt, leafs, "")
+    If tongXa <= 0 Then tongXa = 1
+    Dim v() As Variant
+    ReDim v(1 To nR, 1 To 5 + UBound(cot) + 1)
+    For i = 1 To nR
+        r = bRows.Item(i)
+        v(i, 1) = r(0): v(i, 2) = r(1): v(i, 3) = r(2)
+        leafs = Split(r(3), ",")
+        tong = KKB_Cong(dt, leafs, "")
+        If tong > 0 Then
+            v(i, 4) = KKB_CongHa(dt, leafs, "")
+            v(i, 5) = Int(tong / tongXa * 10000# + 0.5) / 100#
+        End If
+        For j = 0 To UBound(cot)
+            giaTri = KKB_CongHa(dt, leafs, CStr(cot(j)))
+            If giaTri > 0 Then v(i, 6 + j) = giaTri
+        Next j
+    Next i
+    Dim xl As Object, ws As Object
+    If Not KKB_MoExcel(xl, ws, "Bieu04") Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    On Error Resume Next
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 04/TKKK"
+    ws.Cells(2, 1).Value = "C" & ChrW(416) & " C" & ChrW(7844) & "U, DI" & ChrW(7878) & "N T" & ChrW(205) & "CH THEO LO" & ChrW(7840) & "I " & ChrW(272) & ChrW(7844) & "T, " & ChrW(272) & ChrW(7888) & "I T" & ChrW(431) & ChrW(7906) & "NG S" & ChrW(7916) & " D" & ChrW(7908) & "NG " & ChrW(272) & ChrW(7844) & "T V" & ChrW(192) & " " & ChrW(272) & ChrW(7888) & "I T" & ChrW(431) & ChrW(7906) & "NG " & ChrW(272) & ChrW(431) & ChrW(7906) & "C GIAO QU" & ChrW(7842) & "N L" & ChrW(221) & " " & ChrW(272) & ChrW(7844) & "T"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)   X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & ": ha; c" & ChrW(417) & " c" & ChrW(7845) & "u %. Di" & ChrW(7879) & "n t" & ChrW(237) & "ch theo nh" & ChrW(243) & "m " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng s" & ChrW(7917) & " d" & ChrW(7909) & "ng / " & ChrW(273) & ChrW(432) & ChrW(7907) & "c giao qu" & ChrW(7843) & "n l" & ChrW(253) & "."
+    ws.Cells(6, 1).Value = "Th" & ChrW(7913) & " t" & ChrW(7921): ws.Cells(6, 2).Value = "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t": ws.Cells(6, 3).Value = "M" & ChrW(227)
+    ws.Cells(6, 4).Value = "T" & ChrW(7893) & "ng di" & ChrW(7879) & "n t" & ChrW(237) & "ch (ha)": ws.Cells(6, 5).Value = "C" & ChrW(417) & " c" & ChrW(7845) & "u (%)"
+    For j = 0 To UBound(cot)
+        ws.Cells(6, 6 + j).Value = tenCot(j)
+    Next j
+    ws.Range(ws.Cells(7, 1), ws.Cells(6 + nR, 5 + UBound(cot) + 1)).Value = v
+    ws.Range(ws.Cells(7, 4), ws.Cells(6 + nR, 5 + UBound(cot) + 1)).NumberFormat = "#,##0.00"
+    KKB_TrinhBay ws, 6, 6 + nR, 5 + UBound(cot) + 1
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Bi" & ChrW(7875) & "u 04/TKKK (c" & ChrW(417) & " c" & ChrW(7845) & "u theo t" & ChrW(7893) & "ng di" & ChrW(7879) & "n t" & ChrW(237) & "ch " & Format$(KKB_Ha(tongXa), "#,##0.00") & " ha)."
+    KKB_XuatB04 = nR
+End Function
+
+' ------------------- BIEU 05/TKKK: chu chuyen (khung, duong cheo = hien trang) -------------------
+Public Function KKB_XuatB05(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+    Dim leafs() As String, i As Long, j As Long, mot(0 To 0) As String, tong As Double
+    leafs = Split("LUC,LUK,HNK,CLN,RDD,RPH,RSX,RSN,NTS,CNT,LMU,NKH," & _
+                  "ONT,ODT,TSC,CQP,CAN,DVH,DXH,DYT,DGD,DTT,DKH,DMT,DKT,DNG,DSK,SKK,SKN,SCT,TMD,SKC,SKS," & _
+                  "DGT,DTL,DCT,DPC,DDD,DRA,DNL,DBV,DCH,DKV,TON,TIN,NTD,MNC,SON,PNK,CGT,BCS,DCS,NCS,MCS", ",")
+    Dim nL As Long
+    nL = UBound(leafs) + 1
+    Dim v() As Variant
+    ReDim v(1 To nL, 1 To nL + 2)
+    For i = 0 To nL - 1
+        v(i + 1, 1) = leafs(i)
+        mot(0) = leafs(i)
+        tong = KKB_CongHa(dt, mot, "")
+        If tong > 0 Then
+            v(i + 1, 2) = tong
+            v(i + 1, 2 + i + 1) = tong
+        End If
+    Next i
+    Dim xl As Object, ws As Object
+    If Not KKB_MoExcel(xl, ws, "Bieu05") Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    On Error Resume Next
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 05/TKKK"
+    ws.Cells(2, 1).Value = "CHU CHUY" & ChrW(7874) & "N DI" & ChrW(7878) & "N T" & ChrW(205) & "CH C" & ChrW(7910) & "A C" & ChrW(193) & "C LO" & ChrW(7840) & "I " & ChrW(272) & ChrW(7844) & "T"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)   X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & ": ha. KHUNG M" & ChrW(7850) & "U: h" & ChrW(224) & "ng = lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t K" & ChrW(7922) & " TR" & ChrW(431) & ChrW(7898) & "C, c" & ChrW(7897) & "t = lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t HI" & ChrW(7878) & "N TR" & ChrW(7840) & "NG." & _
+                           " Ch" & ChrW(432) & "a c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c n" & ChrW(234) & "n t" & ChrW(7841) & "m " & ChrW(273) & ChrW(7863) & "t to" & ChrW(224) & "n b" & ChrW(7897) & " tr" & ChrW(234) & "n " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ch" & ChrW(233) & "o (kh" & ChrW(244) & "ng bi" & ChrW(7871) & "n " & ChrW(273) & ChrW(7897) & "ng) - b" & ChrW(7841) & "n t" & ChrW(7921) & " " & ChrW(273) & "i" & ChrW(7873) & "u ch" & ChrW(7881) & "nh c" & ChrW(225) & "c " & ChrW(244) & " chu chuy" & ChrW(7875) & "n."
+    ws.Cells(6, 1).Value = "M" & ChrW(227) & " k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c \ hi" & ChrW(7879) & "n tr" & ChrW(7841) & "ng"
+    ws.Cells(6, 2).Value = "T" & ChrW(7893) & "ng k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c"
+    For j = 0 To nL - 1
+        ws.Cells(6, 3 + j).Value = leafs(j)
+    Next j
+    ws.Range(ws.Cells(7, 1), ws.Cells(6 + nL, nL + 2)).Value = v
+    ws.Range(ws.Cells(7, 2), ws.Cells(6 + nL, nL + 2)).NumberFormat = "#,##0.00"
+    KKB_TrinhBay ws, 6, 6 + nL, nL + 2
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t KHUNG Bi" & ChrW(7875) & "u 05/TKKK (to" & ChrW(224) & "n b" & ChrW(7897) & " di" & ChrW(7879) & "n t" & ChrW(237) & "ch " & ChrW(273) & ChrW(7863) & "t tr" & ChrW(234) & "n " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ch" & ChrW(233) & "o; c" & ChrW(7847) & "n s" & ChrW(7889) & " li" & ChrW(7879) & "u k" & ChrW(7923) & " tr" & ChrW(432) & ChrW(7899) & "c " & ChrW(273) & ChrW(7875) & " t" & ChrW(237) & "nh chu chuy" & ChrW(7875) & "n th" & ChrW(7853) & "t)."
+    KKB_XuatB05 = nL
+End Function
+
+' ------------------- BIEU 06/TKKKQPAN: dat quoc phong, an ninh -------------------
+Public Function KKB_XuatB06(ByVal gopTatCa As Boolean, ByVal xa As String, ByVal huyen As String, _
+                            ByVal tinh As String, ByRef tomTat As String) As Long
+    Dim dt As Object, dsK As New Collection, n As Long, i As Long, a As Variant, m As Long
+    Set dt = CreateObject("Scripting.Dictionary")
+    n = KKB_Doc(gopTatCa, dt, dsK)
+    If n = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " d" & ChrW(7919) & " li" & ChrW(7879) & "u khoanh (ch" & ChrW(432) & "a th" & ChrW(7845) & "y *_KhoanhTT08.txt trong C:\DiaChinhVL\CSDL). Ch" & ChrW(7841) & "y 'T" & ChrW(7841) & "o khoanh' tr" & ChrW(432) & ChrW(7899) & "c.": Exit Function
+    Dim v() As Variant
+    ReDim v(1 To dsK.Count, 1 To 10)
+    For i = 1 To dsK.Count
+        a = dsK.Item(i)
+        If a(0) = "CQP" Or a(0) = "CAN" Then
+            m = m + 1
+            v(m, 1) = m
+            v(m, 2) = ""
+            v(m, 3) = "X" & ChrW(227) & " " & xa
+            v(m, 4) = KKB_Ha(CDbl(a(2)))
+            v(m, 10) = "Khoanh s" & ChrW(7889) & " " & a(3) & " - " & a(0) & " (t" & ChrW(7901) & " " & a(4) & ")"
+        End If
+    Next i
+    If m = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " khoanh " & ChrW(273) & ChrW(7845) & "t CQP / CAN n" & ChrW(224) & "o trong d" & ChrW(7919) & " li" & ChrW(7879) & "u.": Exit Function
+    Dim xl As Object, ws As Object
+    If Not KKB_MoExcel(xl, ws, "Bieu06") Then tomTat = "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c Excel.": Exit Function
+    On Error Resume Next
+    ws.Cells(1, 1).Value = "Bi" & ChrW(7875) & "u 06/TKKKQPAN"
+    ws.Cells(2, 1).Value = "TH" & ChrW(7888) & "NG K" & ChrW(202) & ", KI" & ChrW(7874) & "M K" & ChrW(202) & " " & ChrW(272) & ChrW(7844) & "T QU" & ChrW(7888) & "C PH" & ChrW(210) & "NG, " & ChrW(272) & ChrW(7844) & "T AN NINH"
+    ws.Cells(3, 1).Value = "(" & ChrW(272) & ChrW(7871) & "n ng" & ChrW(224) & "y 31/12/........)   X" & ChrW(227) & ": " & xa & "   huy" & ChrW(7879) & "n: " & huyen & "   t" & ChrW(7881) & "nh: " & tinh
+    ws.Cells(4, 1).Value = ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & ": ha. C" & ChrW(7897) & "t " & ChrW(273) & ChrW(417) & "n v" & ChrW(7883) & " s" & ChrW(7917) & " d" & ChrW(7909) & "ng, di" & ChrW(7879) & "n t" & ChrW(237) & "ch k" & ChrW(7871) & "t h" & ChrW(7907) & "p, " & ChrW(273) & "o " & ChrW(273) & ChrW(7841) & "c/GCN: " & ChrW(273) & "i" & ChrW(7873) & "n tay theo h" & ChrW(7891) & " s" & ChrW(417) & "."
+    Dim hd As Variant
+    hd = Array("Th" & ChrW(7913) & " t" & ChrW(7921), ChrW(272) & ChrW(417) & "n v" & ChrW(7883) & " (" & ChrW(273) & "i" & ChrW(7875) & "m) s" & ChrW(7917) & " d" & ChrW(7909) & "ng " & ChrW(273) & ChrW(7845) & "t", ChrW(272) & ChrW(7883) & "a ch" & ChrW(7881) & " s" & ChrW(7917) & " d" & ChrW(7909) & "ng " & ChrW(273) & ChrW(7845) & "t", "Di" & ChrW(7879) & "n t" & ChrW(237) & "ch " & ChrW(273) & ChrW(7845) & "t QP/AN (ha)", _
+               "DT k" & ChrW(7871) & "t h" & ChrW(7907) & "p m" & ChrW(7909) & "c " & ChrW(273) & ChrW(237) & "ch kh" & ChrW(225) & "c", "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t k" & ChrW(7871) & "t h" & ChrW(7907) & "p", "DT " & ChrW(273) & ChrW(227) & " " & ChrW(273) & "o " & ChrW(273) & ChrW(7841) & "c", "S" & ChrW(7889) & " GCN " & ChrW(273) & ChrW(227) & " c" & ChrW(7845) & "p", "DT " & ChrW(273) & ChrW(227) & " c" & ChrW(7845) & "p GCN", "Ghi ch" & ChrW(250))
+    For i = 0 To UBound(hd)
+        ws.Cells(6, i + 1).Value = hd(i)
+    Next i
+    ws.Range(ws.Cells(7, 1), ws.Cells(6 + m, 10)).Value = v
+    ws.Range(ws.Cells(7, 4), ws.Cells(6 + m, 9)).NumberFormat = "#,##0.00"
+    KKB_TrinhBay ws, 6, 6 + m, 10
+    xl.Visible = True
+    Err.Clear
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t Bi" & ChrW(7875) & "u 06/TKKKQPAN: " & m & " khoanh " & ChrW(273) & ChrW(7845) & "t CQP/CAN."
+    KKB_XuatB06 = m
+End Function
