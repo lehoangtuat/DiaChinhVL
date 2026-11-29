@@ -1,0 +1,495 @@
+'============================================================
+' modDienBang - DIEN LOAI DAT / DIEN TICH TU BANG THUA NHO (SUA 09/11)
+'   Tim vung thua CHI CO so thua (thieu loai dat + dien tich). Tra so thua do
+'   trong "bang thua nho" tren to (cot: so thua / dien tich / loai dat xep
+'   tren-duoi), chep loai dat -> lop LD, dien tich -> lop DT, dat vao trong thua
+'   (duoi so thua; neu khong vua thi dat tai tam vung).
+'   Form: nut "Dien LD/DT tu bang" tren frmKiemVung.
+'============================================================
+Option Explicit
+
+Private dbS() As String, dbX() As Double, dbY() As Double, dbH() As Double
+Private dbDX() As Double, dbDY() As Double, dbLv() As Long, dbN As Long
+Private dbEl As Collection
+Private dbLuoi As Object
+Private dbIdx As Object              ' SUA 13/11: noi dung chuan hoa -> "j1,j2.." (tra bang nhanh)
+Private Const DB_O As Double = 2#
+
+Public Function DB_Chay(ByVal ranhCSV As String, ByVal lvSo As String, ByVal lvLD As String, ByVal lvDT As String, _
+                        ByVal snap As Double, ByVal chiaGiao As Boolean, ByRef tomTat As String) As Long
+    Dim td As String
+    td = ChrW(272) & "i" & ChrW(7873) & "n lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t / di" & ChrW(7879) & "n t" & ChrW(237) & "ch t" & ChrW(7915) & " b" & ChrW(7843) & "ng"
+    Set KV_DsLoi = New Collection
+    tomTat = ""
+    If snap <= 0 Then snap = 0.001
+
+    ' --- vung thua
+    Dim segs As Collection, vungs As Collection, tia As Long
+    Dim minX As Double, minY As Double, maxX As Double, maxY As Double
+    ShowStatus "Dien bang: doc ranh ..."
+    Set segs = LayDoanNhieuLevel(ranhCSV, snap, minX, minY, maxX, maxY)
+    If segs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If segs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If chiaGiao Then Set segs = NoiDoanGiao(segs, snap)
+    Set vungs = GhepVung(segs, snap, tia)
+    If vungs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    If vungs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    Dim nV As Long, i As Long, j As Long, k As Long, rg() As Double
+    nV = vungs.Count
+    Dim bx1() As Double, by1() As Double, bx2() As Double, by2() As Double
+    ReDim bx1(1 To nV): ReDim by1(1 To nV): ReDim bx2(1 To nV): ReDim by2(1 To nV)
+    For i = 1 To nV
+        rg = vungs.Item(i).ring
+        BaoRing rg, bx1(i), by1(i), bx2(i), by2(i)
+    Next i
+
+    Dim oSo As Level, oLD As Level, oDT As Level
+    Set oSo = DC_TimLevel(lvSo): Set oLD = DC_TimLevel(lvLD): Set oDT = DC_TimLevel(lvDT)
+    If oSo Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng t" & ChrW(236) & "m th" & ChrW(7845) & "y l" & ChrW(7899) & "p s" & ChrW(7889) & " th" & ChrW(7917) & "a " & lvSo: Exit Function
+    If oLD Is Nothing Then Set oLD = DC_LevelTheoSo(CLng(Val(lvLD)))
+    If oDT Is Nothing Then Set oDT = DC_LevelTheoSo(CLng(Val(lvDT)))
+    If oLD Is Nothing Or oDT Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng t" & ChrW(7841) & "o " & ChrW(273) & ChrW(432) & ChrW(7907) & "c l" & ChrW(7899) & "p lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t / di" & ChrW(7879) & "n t" & ChrW(237) & "ch.": Exit Function
+
+    ' --- doc TAT CA chu (moi lop) + luoi
+    ShowStatus "Dien bang: doc chu ..."
+    DB_DocChu
+    Set dbIdx = CreateObject("Scripting.Dictionary")
+    Dim kc As String
+    For j = 1 To dbN
+        kc = DB_Chuan(dbS(j))
+        If dbIdx.Exists(kc) Then dbIdx(kc) = dbIdx(kc) & "," & j Else dbIdx.Add kc, CStr(j)
+    Next j
+
+    ' --- dem chu 3 lop trong tung vung
+    Dim dem() As Long, iSo() As Long, vj() As Long, kk As Long
+    ReDim dem(1 To nV, 1 To 3): ReDim iSo(1 To nV): ReDim vj(1 To dbN)
+    For j = 1 To dbN
+        kk = 0
+        If dbLv(j) = oSo.Number Then
+            kk = 1
+        ElseIf dbLv(j) = oLD.Number Then
+            kk = 2
+        ElseIf dbLv(j) = oDT.Number Then
+            kk = 3
+        End If
+        If kk > 0 Then
+            For i = 1 To nV
+                If dbX(j) >= bx1(i) And dbX(j) <= bx2(i) And dbY(j) >= by1(i) And dbY(j) <= by2(i) Then
+                    If DB_TrongVung(vungs.Item(i), dbX(j), dbY(j)) Then
+                        dem(i, kk) = dem(i, kk) + 1
+                        If kk = 1 Then iSo(i) = j
+                        vj(j) = i
+                        Exit For
+                    End If
+                End If
+            Next i
+        End If
+        If j Mod 300 = 0 Then DoEvents
+    Next j
+
+    ' --- tra bang
+    ShowStatus "Dien bang: tra bang thua nho ..."
+    Dim dsV As New Collection, dsLD As New Collection, dsDT As New Collection
+    Dim nCan As Long, nKhong As Long, s As String, jLD As Long, jDT As Long, ly As String
+    For i = 1 To nV
+        s = ""
+        If iSo(i) > 0 Then s = DB_Chuan(dbS(iSo(i)))
+        Do While Len(s) > 0 And Right$(s, 1) = "/"
+            s = Left$(s, Len(s) - 1)
+        Loop
+        If dem(i, 1) = 1 And dem(i, 2) = 0 And dem(i, 3) = 0 And DB_LaSoNguyen(s) Then
+            nCan = nCan + 1
+            ly = DB_TraBang(s, iSo(i), jLD, jDT)
+            If Len(ly) = 0 Then
+                dsV.Add i: dsLD.Add jLD: dsDT.Add jDT
+                KV_DsLoi.Add Array(vungs.Item(i), ChrW(272) & "i" & ChrW(7873) & "n " & Trim$(dbS(jLD)) & " / " & Trim$(dbS(jDT)) & " (t" & ChrW(7915) & " b" & ChrW(7843) & "ng)", s)
+            Else
+                nKhong = nKhong + 1
+                KV_DsLoi.Add Array(vungs.Item(i), ly, s)
+            End If
+        End If
+    Next i
+    ShowStatus ""
+    If nCan = 0 Then tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " th" & ChrW(7917) & "a n" & ChrW(224) & "o ch" & ChrW(7881) & " c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a (thi" & ChrW(7871) & "u c" & ChrW(7843) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t v" & ChrW(224) & " di" & ChrW(7879) & "n t" & ChrW(237) & "ch).": Exit Function
+    If dsV.Count = 0 Then
+        tomTat = nCan & " th" & ChrW(7917) & "a ch" & ChrW(7881) & " c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a, nh" & ChrW(432) & "ng kh" & ChrW(244) & "ng tra " & ChrW(273) & ChrW(432) & ChrW(7907) & "c trong b" & ChrW(7843) & "ng th" & ChrW(7917) & "a nh" & ChrW(7887) & " (xem danh s" & ChrW(225) & "ch).": Exit Function
+    End If
+    If DC_ThongBao(nCan & " th" & ChrW(7917) & "a ch" & ChrW(7881) & " c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a." & vbCrLf & _
+                   "Tra " & ChrW(273) & ChrW(432) & ChrW(7907) & "c trong b" & ChrW(7843) & "ng: " & dsV.Count & " th" & ChrW(7917) & "a -> s" & ChrW(7869) & " ch" & ChrW(233) & "p lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t (l" & ChrW(7899) & "p " & lvLD & ") v" & ChrW(224) & " di" & ChrW(7879) & "n t" & ChrW(237) & "ch (l" & ChrW(7899) & "p " & lvDT & ") v" & ChrW(224) & "o trong th" & ChrW(7917) & "a." & vbCrLf & _
+                   "Kh" & ChrW(244) & "ng tra " & ChrW(273) & ChrW(432) & ChrW(7907) & "c: " & nKhong & " th" & ChrW(7917) & "a (ch" & ChrW(7881) & " li" & ChrW(7879) & "t k" & ChrW(234) & ")." & vbCrLf & vbCrLf & "Th" & ChrW(7921) & "c hi" & ChrW(7879) & "n?", td, vbYesNo + vbQuestion) <> vbYes Then
+        tomTat = ChrW(272) & ChrW(227) & " h" & ChrW(7911) & "y. Danh s" & ChrW(225) & "ch b" & ChrW(234) & "n d" & ChrW(432) & ChrW(7899) & "i l" & ChrW(224) & " k" & ChrW(7871) & "t qu" & ChrW(7843) & " tra b" & ChrW(7843) & "ng.": Exit Function
+    End If
+
+    ' --- tao chu
+    ShowStatus "Dien bang: dang dien ..."
+    Dim nDien As Long, v As clsVung, jS As Long
+    For k = 1 To dsV.Count
+        i = dsV.Item(k): jS = iSo(i)
+        Set v = vungs.Item(i)
+        If DB_DatChu(v, jS, dsDT.Item(k), dsLD.Item(k), oLD, oDT) Then nDien = nDien + 1
+        If k Mod 100 = 0 Then DoEvents
+    Next k
+    ShowStatus ""
+    tomTat = ChrW(272) & ChrW(227) & " " & ChrW(273) & "i" & ChrW(7873) & "n lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t + di" & ChrW(7879) & "n t" & ChrW(237) & "ch cho " & nDien & "/" & dsV.Count & " th" & ChrW(7917) & "a (tra t" & ChrW(7915) & " b" & ChrW(7843) & "ng th" & ChrW(7917) & "a nh" & ChrW(7887) & "). " & nKhong & " th" & ChrW(7917) & "a kh" & ChrW(244) & "ng tra " & ChrW(273) & ChrW(432) & ChrW(7907) & "c." & vbCrLf & _
+             "B" & ChrW(7845) & "m t" & ChrW(7915) & "ng d" & ChrW(242) & "ng " & ChrW(273) & ChrW(7875) & " xem; sau " & ChrW(273) & ChrW(243) & " b" & ChrW(7845) & "m Ki" & ChrW(7875) & "m tra."
+    DB_Chay = nDien
+End Function
+
+' Doc moi chu (text, text node 1 dong) tren tat ca lop
+Private Sub DB_DocChu()
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator, el As Element, c As Element
+    Dim t As String, rot As Matrix3d, ddx As Double, ddy As Double, L As Double, key As String
+    Set dbEl = New Collection: dbN = 0
+    Set dbLuoi = CreateObject("Scripting.Dictionary")
+    ReDim dbS(1 To 2000): ReDim dbX(1 To 2000): ReDim dbY(1 To 2000): ReDim dbH(1 To 2000)
+    ReDim dbDX(1 To 2000): ReDim dbDY(1 To 2000): ReDim dbLv(1 To 2000)
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeText
+    esc.IncludeType msdElementTypeTextNode
+    esc.IncludeType msdElementTypeCellHeader          ' SUA: bang ve bang khoi (cell) -> doc chu ben trong
+    Set ee = ActiveModelReference.Scan(esc)
+    On Error Resume Next
+    Do While ee.MoveNext
+        DB_GomEl ee.Current
+        Err.Clear
+    Loop
+    On Error GoTo 0
+End Sub
+
+Private Function DB_ChuDon(ByVal el As Element) As Element
+    Dim sb As ElementEnumerator, dem As Long, c As Element
+    On Error Resume Next
+    If el.Type = msdElementTypeText Then Set DB_ChuDon = el: Exit Function
+    Set sb = el.AsTextNodeElement.GetSubElements
+    If sb Is Nothing Then Exit Function
+    Do While sb.MoveNext
+        If sb.Current.Type = msdElementTypeText Then dem = dem + 1: Set c = sb.Current
+    Loop
+    If dem = 1 Then Set DB_ChuDon = c
+End Function
+
+Private Function DB_Chuan(ByVal t As String) As String
+    Dim i As Long, ch As String, r As String
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        If AscW(ch) > 32 Then r = r & ch
+    Next i
+    DB_Chuan = UCase$(r)
+End Function
+
+Private Function DB_LaDT(ByVal t As String) As Boolean
+    Dim i As Long, c As Long, nSo As Long
+    t = DB_Chuan(t)
+    If Len(t) = 0 Then Exit Function
+    For i = 1 To Len(t)
+        c = AscW(Mid$(t, i, 1))
+        If c >= 48 And c <= 57 Then
+            nSo = nSo + 1
+        ElseIf c <> 44 And c <> 46 Then
+            Exit Function
+        End If
+    Next i
+    DB_LaDT = (nSo > 0)
+End Function
+
+Private Function DB_LaLD(ByVal t As String) As Boolean
+    Dim i As Long, c As Long, nC As Long
+    t = DB_Chuan(t)
+    If Len(t) < 2 Or Len(t) > 12 Then Exit Function
+    For i = 1 To Len(t)
+        c = AscW(Mid$(t, i, 1))
+        If c >= 65 And c <= 90 Then
+            nC = nC + 1
+        ElseIf c <> 43 Then
+            Exit Function
+        End If
+    Next i
+    DB_LaLD = (nC >= 2)
+End Function
+
+Private Function DB_TrongVung(ByVal v As clsVung, ByVal x As Double, ByVal y As Double) As Boolean
+    Dim rg() As Double, k As Long
+    rg = v.ring
+    If Not DiemTrongPolygon(rg, x, y) Then Exit Function
+    For k = 1 To v.Dao.Count
+        rg = v.Dao.Item(k)
+        If DiemTrongPolygon(rg, x, y) Then Exit Function
+    Next k
+    DB_TrongVung = True
+End Function
+
+' Chu ngay DUOI chu j (cung cot), tra ve chi so (0 = khong co)
+Private Function DB_Duoi(ByVal j As Long) As Long
+    Dim r As Long, gx As Long, gy As Long, dx As Long, dy As Long, key As String, ds() As String, m As Long, q As Long
+    Dim ux As Double, uy As Double, rx As Double, ry As Double, doc As Double, ngang As Double, h As Double, tot As Double
+    h = dbH(j): If h <= 0 Then h = 1#
+    ux = -dbDY(j): uy = dbDX(j)
+    r = Int(h * 11# / DB_O) + 1
+    gx = Int(dbX(j) / DB_O): gy = Int(dbY(j) / DB_O)
+    tot = 1E+30
+    For dx = -r To r
+        For dy = -r To r
+            key = CStr(gx + dx) & "_" & CStr(gy + dy)
+            If dbLuoi.Exists(key) Then
+                ds = Split(dbLuoi(key), ",")
+                For m = 0 To UBound(ds)
+                    q = CLng(ds(m))
+                    If q <> j Then
+                        rx = dbX(q) - dbX(j): ry = dbY(q) - dbY(j)
+                        doc = rx * ux + ry * uy
+                        ngang = Abs(rx * dbDX(j) + ry * dbDY(j))
+                        If doc < -0.4 * h And doc > -10# * h And ngang < 1.5 * h Then   ' SUA: o bang cao toi ~8 lan chu
+                            If -doc + ngang * 0.5 < tot Then tot = -doc + ngang * 0.5: DB_Duoi = q
+                        End If
+                    End If
+                Next m
+            End If
+        Next dy
+    Next dx
+End Function
+
+' Tra so thua s trong bang: chu = s (khac chu nhan thua jBo), duoi la DT + LD (bat ky thu tu)
+Private Function DB_TraBang(ByVal s As String, ByVal jBo As Long, ByRef jLD As Long, ByRef jDT As Long) As String
+    Dim q As Long, b1 As Long, b2 As Long, nGap As Long, a As Long, c As Long, dsQ() As String, iq As Long
+    jLD = 0: jDT = 0
+    If Not dbIdx.Exists(s) Then DB_TraBang = "Ch" & ChrW(7881) & " c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a - KH" & ChrW(212) & "NG t" & ChrW(236) & "m th" & ChrW(7845) & "y trong b" & ChrW(7843) & "ng th" & ChrW(7917) & "a nh" & ChrW(7887): Exit Function
+    dsQ = Split(dbIdx(s), ",")
+    For iq = 0 To UBound(dsQ)
+        q = CLng(dsQ(iq))
+        If q <> jBo Then
+            If True Then
+                b1 = DB_Duoi(q)
+                If b1 > 0 Then
+                    b2 = DB_Duoi(b1)
+                    a = 0: c = 0
+                    If DB_LaDT(dbS(b1)) Then
+                        a = b1
+                    ElseIf DB_LaLD(dbS(b1)) Then
+                        c = b1
+                    End If
+                    If b2 > 0 Then
+                        If a = 0 And DB_LaDT(dbS(b2)) Then a = b2
+                        If c = 0 And DB_LaLD(dbS(b2)) Then c = b2
+                    End If
+                    If a > 0 And c > 0 Then
+                        nGap = nGap + 1
+                        If nGap = 1 Then
+                            jDT = a: jLD = c
+                        ElseIf DB_Chuan(dbS(a)) <> DB_Chuan(dbS(jDT)) Or DB_Chuan(dbS(c)) <> DB_Chuan(dbS(jLD)) Then
+                            DB_TraBang = "B" & ChrW(7843) & "ng c" & ChrW(243) & " " & nGap & " " & ChrW(244) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a n" & ChrW(224) & "y, kh" & ChrW(225) & "c n" & ChrW(7897) & "i dung - xem tay": Exit Function
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next iq
+    If nGap = 0 Then DB_TraBang = "Ch" & ChrW(7881) & " c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a - KH" & ChrW(212) & "NG t" & ChrW(236) & "m th" & ChrW(7845) & "y trong b" & ChrW(7843) & "ng th" & ChrW(7917) & "a nh" & ChrW(7887)
+End Function
+
+' Tao chu DT (duoi so thua) va LD (duoi DT) trong vung; khong vua -> dat tai tam vung
+Private Function DB_DatChu(ByVal v As clsVung, ByVal jS As Long, ByVal jDT As Long, ByVal jLD As Long, _
+                           ByVal oLD As Level, ByVal oDT As Level) As Boolean
+    Dim tp As Element, ux As Double, uy As Double, h As Double
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, eD As Element, eL As Element
+    On Error Resume Next
+    Set tp = dbEl.Item(jS)
+    h = dbH(jS): If h <= 0 Then h = 1#
+    ux = -dbDY(jS): uy = dbDX(jS)
+    x1 = dbX(jS) - ux * h * 1.4: y1 = dbY(jS) - uy * h * 1.4
+    x2 = dbX(jS) - ux * h * 2.8: y2 = dbY(jS) - uy * h * 2.8
+    If Not (DB_TrongVung(v, x1, y1) And DB_TrongVung(v, x2, y2)) Then
+        ' thu dat quanh tam vung
+        x1 = v.cx: y1 = v.cy
+        x2 = v.cx - ux * h * 1.4: y2 = v.cy - uy * h * 1.4
+        If Not DB_TrongVung(v, x2, y2) Then
+            x2 = v.cx + ux * h * 1.4: y2 = v.cy + uy * h * 1.4
+            If Not DB_TrongVung(v, x2, y2) Then x2 = v.cx: y2 = v.cy
+        End If
+    End If
+    Set eD = DB_TaoChu(tp, Trim$(dbS(jDT)), x1, y1, oDT)
+    Set eL = DB_TaoChu(tp, Trim$(dbS(jLD)), x2, y2, oLD)
+    If eD Is Nothing Or eL Is Nothing Then Exit Function
+    Err.Clear
+    ActiveModelReference.AddElement eD
+    ActiveModelReference.AddElement eL
+    DB_DatChu = (Err.Number = 0)
+    Err.Clear
+End Function
+
+Private Function DB_TaoChu(ByVal tp As Element, ByVal noi As String, ByVal x As Double, ByVal y As Double, _
+                           ByVal lv As Level) As Element
+    Dim te As TextElement, nt As TextElement, ts As Object, rot As Matrix3d
+    On Error Resume Next
+    Set te = tp
+    rot = te.Rotation
+    Set nt = CreateTextElement1(tp, noi, Point3dFromXYZ(x, y, 0#), rot)
+    If nt Is Nothing Then Exit Function
+    Set ts = nt.TextStyle
+    ts.Justification = msdTextJustificationCenterCenter
+    Set nt.TextStyle = ts
+    Err.Clear
+    Set nt.Level = lv
+    Set DB_TaoChu = nt
+End Function
+
+Private Function DB_LaSoNguyen(ByVal t As String) As Boolean
+    Dim i As Long, c As Long
+    If Len(t) = 0 Then Exit Function
+    For i = 1 To Len(t)
+        c = AscW(Mid$(t, i, 1))
+        If c < 48 Or c > 57 Then Exit Function
+    Next i
+    DB_LaSoNguyen = True
+End Function
+
+Private Sub DB_GomEl(ByVal el As Element)
+    Dim c As Element, t As String, rot As Matrix3d, ddx As Double, ddy As Double, L As Double, key As String
+    Dim sb As ElementEnumerator
+    On Error Resume Next
+    If el.Type = msdElementTypeCellHeader Then
+        Set sb = el.AsCellElement.GetSubElements
+        If sb Is Nothing Then Exit Sub
+        Do While sb.MoveNext
+            DB_GomEl sb.Current
+        Loop
+        Exit Sub
+    End If
+    If el.Type <> msdElementTypeText And el.Type <> msdElementTypeTextNode Then Exit Sub
+    Set c = DB_ChuDon(el)
+    If c Is Nothing Then Exit Sub
+    t = c.AsTextElement.Text
+    If Len(DB_Chuan(t)) = 0 Then Exit Sub
+    dbN = dbN + 1
+    If dbN > UBound(dbS) Then
+        ReDim Preserve dbS(1 To dbN * 2): ReDim Preserve dbX(1 To dbN * 2): ReDim Preserve dbY(1 To dbN * 2)
+        ReDim Preserve dbH(1 To dbN * 2): ReDim Preserve dbDX(1 To dbN * 2): ReDim Preserve dbDY(1 To dbN * 2)
+        ReDim Preserve dbLv(1 To dbN * 2)
+    End If
+    dbEl.Add c
+    dbS(dbN) = t
+    dbX(dbN) = (el.Range.Low.X + el.Range.High.X) / 2#
+    dbY(dbN) = (el.Range.Low.Y + el.Range.High.Y) / 2#
+    dbH(dbN) = c.AsTextElement.TextStyle.Height
+    dbLv(dbN) = el.Level.Number
+    rot = c.AsTextElement.Rotation
+    ddx = rot.RowX.X: ddy = rot.RowY.X
+    If Err.Number <> 0 Then ddx = 1#: ddy = 0#: Err.Clear
+    L = Sqr(ddx * ddx + ddy * ddy)
+    If L <= 0# Then ddx = 1#: ddy = 0#: L = 1#
+    dbDX(dbN) = ddx / L: dbDY(dbN) = ddy / L
+    key = CStr(Int(dbX(dbN) / DB_O)) & "_" & CStr(Int(dbY(dbN) / DB_O))
+    If dbLuoi.Exists(key) Then dbLuoi(key) = dbLuoi(key) & "," & dbN Else dbLuoi.Add key, CStr(dbN)
+    Err.Clear
+End Sub
+
+'============================================================
+' SUA 09/11: SUA SO THUA tren lop so thua:
+'   "169/", "169 /", "169," ... -> "169" (tao chu moi cung kieu, chu cu -> lop luu)
+'   Chu chi gom "/" (hoac \ - , .) dung le -> chuyen sang lop luu.
+'   "/169" (so sau dau /) KHONG sua - thuong la dien tich dat nham lop -> chi dem.
+'============================================================
+Public Function KV_SuaSoThua(ByVal lvSo As String, ByVal lvLuu As String, ByRef tomTat As String) As Long
+    Dim oSo As Level, oLuu As Level, td As String
+    td = "S" & ChrW(7917) & "a s" & ChrW(7889) & " th" & ChrW(7917) & "a"
+    Set oSo = DC_TimLevel(lvSo)
+    If oSo Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng t" & ChrW(236) & "m th" & ChrW(7845) & "y l" & ChrW(7899) & "p s" & ChrW(7889) & " th" & ChrW(7917) & "a " & lvSo: Exit Function
+    If IsNumeric(Trim$(lvLuu)) Then Set oLuu = DC_LevelTheoSo(CLng(Val(lvLuu))) Else Set oLuu = DC_TimLevel(lvLuu)
+    If oLuu Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng t" & ChrW(7841) & "o " & ChrW(273) & ChrW(432) & ChrW(7907) & "c l" & ChrW(7899) & "p l" & ChrW(432) & "u " & lvLuu: Exit Function
+
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator, el As Element, c As Element
+    Dim dsRac As New Collection, dsSua As New Collection, dsMoi As New Collection, t As String, so As String, nDauTruoc As Long
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeText
+    esc.IncludeType msdElementTypeTextNode
+    Set ee = ActiveModelReference.Scan(esc)
+    On Error Resume Next
+    Do While ee.MoveNext
+        Set el = ee.Current
+        If el.Level.Number = oSo.Number Then
+            Set c = DB_ChuDon(el)
+            If Not c Is Nothing Then
+                t = DB_Chuan(c.AsTextElement.Text)
+                If Len(t) > 0 Then
+                    If DB_ChiDau(t) Then
+                        dsRac.Add el
+                    Else
+                        so = DB_CatDuoi(t)
+                        If Len(so) > 0 And so <> t Then
+                            dsSua.Add el: dsMoi.Add so
+                        ElseIf Left$(t, 1) = "/" Then
+                            nDauTruoc = nDauTruoc + 1
+                        End If
+                    End If
+                End If
+            End If
+        End If
+        Err.Clear
+    Loop
+    If dsRac.Count + dsSua.Count = 0 Then
+        tomTat = "Kh" & ChrW(244) & "ng c" & ChrW(243) & " s" & ChrW(7889) & " th" & ChrW(7917) & "a n" & ChrW(224) & "o c" & ChrW(7847) & "n s" & ChrW(7917) & "a tr" & ChrW(234) & "n l" & ChrW(7899) & "p " & lvSo & "."
+        If nDauTruoc > 0 Then tomTat = tomTat & " (C" & ChrW(243) & " " & nDauTruoc & " ch" & ChrW(7919) & " d" & ChrW(7841) & "ng ""/123"" - c" & ChrW(243) & " th" & ChrW(7875) & " l" & ChrW(224) & " di" & ChrW(7879) & "n t" & ChrW(237) & "ch " & ChrW(273) & ChrW(7863) & "t nh" & ChrW(7847) & "m l" & ChrW(7899) & "p, xem tay.)"
+        Exit Function
+    End If
+    If DC_ThongBao("L" & ChrW(7899) & "p " & lvSo & ":" & vbCrLf & _
+                   "- " & dsSua.Count & " s" & ChrW(7889) & " th" & ChrW(7917) & "a d" & ChrW(237) & "nh d" & ChrW(7845) & "u (vd 169/) -> s" & ChrW(7917) & "a th" & ChrW(224) & "nh s" & ChrW(7889) & " (169)" & vbCrLf & _
+                   "- " & dsRac.Count & " ch" & ChrW(7919) & " ""/"" " & ChrW(273) & ChrW(7913) & "ng l" & ChrW(7867) & " -> chuy" & ChrW(7875) & "n sang l" & ChrW(7899) & "p " & lvLuu & vbCrLf & _
+                   "Ch" & ChrW(7919) & " c" & ChrW(361) & " chuy" & ChrW(7875) & "n sang l" & ChrW(7899) & "p " & lvLuu & " (kh" & ChrW(244) & "ng x" & ChrW(243) & "a)." & vbCrLf & vbCrLf & "Th" & ChrW(7921) & "c hi" & ChrW(7879) & "n?", td, vbYesNo + vbQuestion) <> vbYes Then
+        tomTat = ChrW(272) & ChrW(227) & " h" & ChrW(7911) & "y s" & ChrW(7917) & "a s" & ChrW(7889) & " th" & ChrW(7917) & "a.": Exit Function
+    End If
+
+    Dim i As Long, nRac As Long, nSua As Long, te As TextElement, nt As TextElement, rot As Matrix3d
+    For i = 1 To dsRac.Count
+        Set el = dsRac.Item(i)
+        Set el.Level = oLuu: el.Rewrite
+        If Err.Number = 0 Then nRac = nRac + 1
+        Err.Clear
+    Next i
+    For i = 1 To dsSua.Count
+        Set el = dsSua.Item(i)
+        Set c = DB_ChuDon(el)
+        Set te = c
+        rot = te.Rotation
+        Set nt = Nothing
+        Set nt = CreateTextElement1(c, CStr(dsMoi.Item(i)), te.Origin, rot)
+        If Not nt Is Nothing And Err.Number = 0 Then
+            Set nt.Level = oSo
+            ActiveModelReference.AddElement nt
+            If Err.Number = 0 Then
+                Set el.Level = oLuu: el.Rewrite
+                nSua = nSua + 1
+            End If
+        End If
+        Err.Clear
+    Next i
+    On Error GoTo 0
+    tomTat = ChrW(272) & ChrW(227) & " s" & ChrW(7917) & "a " & nSua & " s" & ChrW(7889) & " th" & ChrW(7917) & "a (b" & ChrW(7887) & " d" & ChrW(7845) & "u / , th" & ChrW(7915) & "a) v" & ChrW(224) & " chuy" & ChrW(7875) & "n " & nRac & " ch" & ChrW(7919) & " ""/"" l" & ChrW(7867) & " sang l" & ChrW(7899) & "p " & lvLuu & "." & vbCrLf & "B" & ChrW(7845) & "m Ki" & ChrW(7875) & "m tra l" & ChrW(7841) & "i."
+    If nDauTruoc > 0 Then tomTat = tomTat & vbCrLf & "C" & ChrW(242) & "n " & nDauTruoc & " ch" & ChrW(7919) & " d" & ChrW(7841) & "ng ""/123"" tr" & ChrW(234) & "n l" & ChrW(7899) & "p s" & ChrW(7889) & " th" & ChrW(7917) & "a (c" & ChrW(243) & " th" & ChrW(7875) & " l" & ChrW(224) & " di" & ChrW(7879) & "n t" & ChrW(237) & "ch) - xem tay."
+    KV_SuaSoThua = nSua + nRac
+End Function
+
+' Chu chi gom dau / \ - , . (khong co chu so, chu cai)
+Private Function DB_ChiDau(ByVal t As String) As Boolean
+    Dim i As Long, ch As String
+    If Len(t) = 0 Then Exit Function
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        If InStr("/\-,.", ch) = 0 Then Exit Function
+    Next i
+    DB_ChiDau = True
+End Function
+
+' "169/" "169/," "169-" -> "169" ; khong phai dang so + dau o cuoi -> ""
+Private Function DB_CatDuoi(ByVal t As String) As String
+    Dim i As Long, n As Long, ch As String
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        If ch >= "0" And ch <= "9" Then n = i Else Exit For
+    Next i
+    If n = 0 Then Exit Function
+    For i = n + 1 To Len(t)
+        If InStr("/\-,.", Mid$(t, i, 1)) = 0 Then Exit Function
+    Next i
+    DB_CatDuoi = Left$(t, n)
+End Function
