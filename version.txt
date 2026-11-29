@@ -1,2 +1,2 @@
-3.4
-Kiem tra vung thua (giao nop TW): bao trung so thua, so thua nam ngoai vung khep kin, nut Do dau ranh lech (dau mut lech < 1 mm TW coi la ho); Phan nhan theo thua: tach nhan gop (LUC 2601 / 145...) va dua so thua/loai dat/dien tich ve lop 13/2/4; Tao Topology: dat tam dung trong vung dai hep (duong, kenh), bo qua net ranh hong toa do (sua loi 6 Overflow); Tach lop: Xoa chu trung; Bang du lieu: sua loi Xuat Excel 1004
+3.5
+Kiem ke TT08: tao khoanh dat, STT lien tuc toan xa (o STT bat dau), bieu 01-06, Phu luc III, xuat GML (ranh khoanh da hop); Kho ban do SVN (trang thai, lay to moi, nhan sua/khoa, gui len co kiem tra TW, lich su); Diem mia: hien toa do X, Y; Gan thong tin: them dien tich (de trong = tu tinh tu ranh); Ve lai ranh: giu nguyen net co cung tron; sua loi mat thiet lap DiaChinhVL.ini; Phan nhan: giu so da dung lop 13/4; menu chinh gon hon
