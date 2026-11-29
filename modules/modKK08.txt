@@ -1,0 +1,645 @@
+'============================================================
+' modKK08 - BAN DO KIEM KE DAT DAI theo TT 08/2024/TT-BTNMT (SUA 12/11)
+'   Phu luc VI muc V.2: khoanh dat khep kin; nhan khoanh:
+'        Ma loai dat   So thu tu khoanh
+'        Ma doi tuong  Dien tich khoanh (m2)
+'   STT danh so A Rap tu 1, trai -> phai, tren -> duoi, theo duong ziczac.
+'   Bang phan lop (Phu luc V): ranh khoanh BD kiem ke lop 5 (mau 160),
+'   ma loai dat 33, STT khoanh 35, ma doi tuong 60, dien tich khoanh 54.
+'   Nguon: vung thua (ranh lop 10...) + nhan loai dat tren ban do (lop 2).
+'   Thua lien ke cung ma loai dat + ma doi tuong -> gop thanh 1 khoanh.
+'   Form: frmKK08 (menu Kiem ke).
+'   SUA 13/11 (review3): doc ca chu trong cell, luon chia doan tai giao diem,
+'   STT bat dau tu stt0 (de danh lien tuc toan xa), tra lai kieu chu sau khi ve.
+'============================================================
+Option Explicit
+
+Public KK_DsLoi As Collection          ' Array(clsVung, mo ta, ghi chu) - danh sach canh bao
+Private kkPar() As Long                ' union-find
+
+Public Sub DC_MoKK08()
+    DC_MoFormTuTao "frmKK08"
+End Sub
+
+' Tao file bang ma (neu chua co) - dung cho nut Sua bang ma
+Public Sub KK_TaoBang()
+    Dim d As Object
+    Set d = KK_Bang()
+End Sub
+
+' Danh sach ma loai dat TT08 (Phu luc II)
+Public Function KK_DsMaLD() As String
+    KK_DsMaLD = ",NNP,CHN,LUA,LUC,LUK,HNK,CLN,LNP,RDD,RPH,RSX,RSN,NTS,CNT,LMU,NKH,PNN,OTC,ONT,ODT,TSC,CQA,CQP,CAN," & _
+                "DSN,DVH,DXH,DYT,DGD,DTT,DKH,DMT,DKT,DNG,DSK,CSK,SCC,SKK,SKN,SCT,TMD,SKC,SKS,CCC,DGT,DTL,DCT,DPC,DDD," & _
+                "DRA,DNL,DBV,DCH,DKV,TON,TIN,NTD,TVC,MNC,SON,PNK,CSD,CGT,BCS,DCS,NCS,MCS,"
+End Function
+
+' Danh sach ma doi tuong su dung / duoc giao quan ly (Phu luc II muc B, C)
+Public Function KK_DsMaDT() As String
+    KK_DsMaDT = ",CNC,CNV,CNN,TCC,TCN,TSN,TXH,TKT,TKH,TTG,CDS,TNG,NGV,TVN,TCQ,TSQ,KTQ,CDQ,"
+End Function
+
+' Bang doi ma loai dat cu -> TT08 va ma doi tuong mac dinh theo loai dat.
+' Sua duoc: C:\DiaChinhVL\KiemKe_TT08.txt  (moi dong: MA_CU>MA_MOI  hoac  MA_LD=MA_DT)
+Public Function KK_Bang() As Object
+    Dim d As Object, p As String, f As Integer, s As String, a As Variant, i As Long
+    Set d = CreateObject("Scripting.Dictionary")
+    p = "C:\DiaChinhVL\KiemKe_TT08.txt"
+    If Len(Dir$(p)) = 0 Then
+        On Error Resume Next
+        f = FreeFile
+        Open p For Output As #f
+        Print #f, "' Bang dung cho Kiem ke TT08 - sua duoc. Dong bat dau bang ' la ghi chu."
+        Print #f, "' MA_CU>MA_MOI : doi ma loai dat cu sang ma TT08"
+        Print #f, "' MA_LD=MA_DT  : ma doi tuong mac dinh khi tren ban do khong co nhan doi tuong"
+        For Each a In Array("BHK>HNK", "NHK>HNK", "LUN>LUK", "DSH>DKV", "LNK>NKH", "LNC>CLN", "LNQ>CLN")
+            Print #f, a
+        Next a
+        For Each a In Array("TSC=TCN", "CQP=TCN", "CAN=TCN", "DGD=TSN", "DYT=TSN", "DVH=TSN", "DTT=TSN", "DXH=TSN", _
+                            "DKH=TSN", "DMT=TSN", "DKT=TSN", "DSK=TSN", "RDD=TSN", "RPH=TSN", "TON=TTG", "TIN=CDS", _
+                            "DGT=TCQ", "DTL=TCQ", "DCT=TCQ", "DPC=TCQ", "DDD=TCQ", "DRA=TCQ", "DNL=TCQ", "DBV=TCQ", _
+                            "DCH=TCQ", "DKV=TCQ", "NTD=TCQ", "MNC=TCQ", "SON=TCQ", "PNK=TCQ", "CGT=TCQ", "BCS=TCQ", _
+                            "DCS=TCQ", "NCS=TCQ", "MCS=TCQ", "*=CNV")
+            Print #f, a
+        Next a
+        Close #f
+        On Error GoTo 0
+    End If
+    On Error Resume Next
+    f = FreeFile
+    Open p For Input As #f
+    If Err.Number = 0 Then
+        Do While Not EOF(f)
+            Line Input #f, s
+            s = UCase$(Trim$(s))
+            If Len(s) > 0 And Left$(s, 1) <> "'" Then
+                i = InStr(s, ">")
+                If i > 1 Then
+                    d("CU:" & Trim$(Left$(s, i - 1))) = Trim$(Mid$(s, i + 1))
+                Else
+                    i = InStr(s, "=")
+                    If i > 1 Then d("DT:" & Trim$(Left$(s, i - 1))) = Trim$(Mid$(s, i + 1))
+                End If
+            End If
+        Loop
+        Close #f
+    End If
+    Err.Clear
+    Set KK_Bang = d
+End Function
+
+' ---------------------------------------------------------------
+' Tao khoanh dat + danh so ziczac + ve nhan. Tra ve so khoanh.
+' ---------------------------------------------------------------
+Public Function KK08_Chay(ByVal ranhCSV As String, ByVal lvLDNguon As String, ByVal lvDTNguon As String, _
+                          ByVal snap As Double, ByVal chiaGiao As Boolean, ByVal gop As Boolean, _
+                          ByVal lvKhoanh As String, ByVal lvMaLD As String, ByVal lvSTT As String, _
+                          ByVal lvMaDT As String, ByVal lvDTich As String, ByVal cao As Double, _
+                          ByVal bang As Double, ByVal veRanh As Boolean, ByVal veNhan As Boolean, _
+                          ByVal stt0 As Long, ByRef tomTat As String) As Long
+    Dim td As String
+    td = "Ki" & ChrW(7875) & "m k" & ChrW(234) & " TT08"
+    Set KK_DsLoi = New Collection
+    tomTat = ""
+    If snap <= 0 Then snap = 0.001
+    If cao <= 0 Then cao = 1.5
+    If stt0 < 1 Then stt0 = 1
+    chiaGiao = True                      ' TT08: canh chung phai khop dinh -> luon chia doan
+
+    ' --- 1. vung thua
+    Dim segs As Collection, vungs As Collection, tia As Long
+    Dim minX As Double, minY As Double, maxX As Double, maxY As Double
+    ShowStatus "Kiem ke TT08: doc ranh ..."
+    Set segs = LayDoanNhieuLevel(ranhCSV, snap, minX, minY, maxX, maxY)
+    If segs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If segs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If chiaGiao Then Set segs = NoiDoanGiao(segs, snap)
+    ShowStatus "Kiem ke TT08: ghep vung ..."
+    gGhepVungMin = 0.05
+    Set vungs = GhepVung(segs, snap, tia)
+    gGhepVungMin = 0#
+    If vungs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    If vungs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    Dim nV As Long, i As Long, j As Long, k As Long, rg() As Double
+    nV = vungs.Count
+    Dim bx1() As Double, by1() As Double, bx2() As Double, by2() As Double
+    ReDim bx1(1 To nV): ReDim by1(1 To nV): ReDim bx2(1 To nV): ReDim by2(1 To nV)
+    For i = 1 To nV
+        rg = vungs.Item(i).ring
+        BaoRing rg, bx1(i), by1(i), bx2(i), by2(i)
+    Next i
+
+    ' --- 2. nhan loai dat / doi tuong trong tung vung
+    ShowStatus "Kiem ke TT08: doc nhan loai dat ..."
+    Dim bg As Object, dsLD As String, dsDT As String
+    Set bg = KK_Bang()
+    dsLD = KK_DsMaLD(): dsDT = KK_DsMaDT()
+    Dim maLD() As String, maDT() As String, nLD() As Long
+    ReDim maLD(1 To nV): ReDim maDT(1 To nV): ReDim nLD(1 To nV)
+    Dim lvA As Level, lvB As Level, nA As Long, nB As Long
+    Set lvA = DC_TimLevel(lvLDNguon): If lvA Is Nothing Then nA = -99 Else nA = lvA.Number
+    Set lvB = DC_TimLevel(lvDTNguon): If lvB Is Nothing Then nB = -99 Else nB = lvB.Number
+    Dim nGop As Long
+    KK_DocMaVung vungs, bx1, by1, bx2, by2, nA, nB, bg, maLD, maDT, nLD, nGop
+
+    ' --- ma doi tuong mac dinh + canh bao
+    Dim nThieu As Long, nLa As Long, nNhieu As Long
+    For i = 1 To nV
+        If Len(maLD(i)) = 0 Then
+            nThieu = nThieu + 1
+            KK_DsLoi.Add Array(vungs.Item(i), "Th" & ChrW(7917) & "a/v" & ChrW(249) & "ng KH" & ChrW(212) & "NG c" & ChrW(243) & " m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t (khoanh ri" & ChrW(234) & "ng, ch" & ChrW(432) & "a c" & ChrW(243) & " nh" & ChrW(227) & "n L" & ChrW(272) & ")", "")
+        Else
+            If InStr(dsLD, "," & maLD(i) & ",") = 0 Then
+                nLa = nLa + 1
+                KK_DsLoi.Add Array(vungs.Item(i), "M" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t kh" & ChrW(244) & "ng c" & ChrW(243) & " trong TT08: " & maLD(i) & " (s" & ChrW(7917) & "a b" & ChrW(7843) & "ng KiemKe_TT08.txt)", maLD(i))
+            End If
+            If nLD(i) > 1 Then
+                nNhieu = nNhieu + 1
+                KK_DsLoi.Add Array(vungs.Item(i), nLD(i) & " m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t trong 1 v" & ChrW(249) & "ng - l" & ChrW(7845) & "y " & maLD(i), maLD(i))
+            End If
+            If Len(maDT(i)) = 0 Then
+                If bg.Exists("DT:" & maLD(i)) Then
+                    maDT(i) = bg("DT:" & maLD(i))
+                ElseIf bg.Exists("DT:*") Then
+                    maDT(i) = bg("DT:*")
+                Else
+                    maDT(i) = "CNV"
+                End If
+            End If
+        End If
+    Next i
+
+    ' --- 3. gop thua -> khoanh (canh chung giua 2 vung cung ma LD + ma DT)
+    ShowStatus "Kiem ke TT08: gop thua thanh khoanh ..."
+    Dim canh As Object, kk As Variant, ds() As String, a As Long, b As Long, vC As Variant
+    Set canh = CreateObject("Scripting.Dictionary")
+    For i = 1 To nV
+        rg = vungs.Item(i).ring
+        KK_ThemCanhRing canh, rg, i
+        For k = 1 To vungs.Item(i).Dao.Count
+            rg = vungs.Item(i).Dao.Item(k)
+            KK_ThemCanhRing canh, rg, i
+        Next k
+        If i Mod 300 = 0 Then DoEvents
+    Next i
+    ReDim kkPar(1 To nV)
+    For i = 1 To nV
+        kkPar(i) = i
+    Next i
+    If gop Then
+        For Each kk In canh.Keys
+            vC = canh(kk)
+            ds = Split(vC(2), ",")
+            If UBound(ds) >= 1 Then
+                a = CLng(ds(0)): b = CLng(ds(1))
+                If a <> b And Len(maLD(a)) > 0 Then
+                    If maLD(a) = maLD(b) And maDT(a) = maDT(b) Then KK_Hop a, b
+                End If
+            End If
+        Next kk
+    End If
+
+    ' --- 4. thong tin khoanh: goc = vung lon nhat trong khoanh
+    Dim goc() As Long, dtK() As Double, nK As Long, idK() As Long, r As Long
+    ReDim goc(1 To nV): ReDim dtK(1 To nV): ReDim idK(1 To nV)
+    For i = 1 To nV
+        r = KK_Goc(i)
+        dtK(r) = dtK(r) + vungs.Item(i).Dt
+        If goc(r) = 0 Then
+            goc(r) = i
+        ElseIf vungs.Item(i).Dt > vungs.Item(goc(r)).Dt Then
+            goc(r) = i
+        End If
+    Next i
+    Dim kR() As Long, kX() As Double, kY() As Double
+    ReDim kR(1 To nV): ReDim kX(1 To nV): ReDim kY(1 To nV)
+    For i = 1 To nV
+        If KK_Goc(i) = i Then
+            nK = nK + 1
+            kR(nK) = i: kX(nK) = vungs.Item(goc(i)).cx: kY(nK) = vungs.Item(goc(i)).cy
+        End If
+    Next i
+
+    ' --- 5. danh so ziczac: dai ngang tu tren xuong, dai le trai->phai, dai chan phai->trai
+    ShowStatus "Kiem ke TT08: danh so ziczac " & nK & " khoanh ..."
+    Dim H As Double, ymax As Double, xs() As Double, hang() As Long, ord() As Long, t As Long
+    If bang <= 0 Then
+        Dim tb As Double
+        tb = 0
+        For k = 1 To nK
+            tb = tb + dtK(kR(k))
+        Next k
+        tb = tb / nK
+        H = 2# * Sqr(tb)
+        If H < 20# Then H = 20#
+    Else
+        H = bang
+    End If
+    ymax = -1E+30
+    For k = 1 To nK
+        If kY(k) > ymax Then ymax = kY(k)
+    Next k
+    ReDim xs(1 To nK): ReDim hang(1 To nK): ReDim ord(1 To nK)
+    For k = 1 To nK
+        hang(k) = Int((ymax - kY(k)) / H)
+        If hang(k) Mod 2 = 0 Then xs(k) = kX(k) Else xs(k) = -kX(k)
+        ord(k) = k
+    Next k
+    KK_SapXep ord, hang, xs, nK
+    Dim stt() As Long
+    ReDim stt(1 To nK)
+    For k = 1 To nK
+        stt(ord(k)) = k
+    Next k
+
+    ' --- 6. xac nhan
+    Dim msg As String, oK5 As Level, nCo As Long
+    Set oK5 = KK_Lop(lvKhoanh)
+    If veRanh And Not oK5 Is Nothing Then nCo = KK_DemLop(oK5.Number)
+    msg = nV & " th" & ChrW(7917) & "a/v" & ChrW(249) & "ng -> " & nK & " khoanh " & ChrW(273) & ChrW(7845) & "t" & IIf(gop, " (g" & ChrW(7897) & "p th" & ChrW(7917) & "a li" & ChrW(7873) & "n k" & ChrW(7873) & " c" & ChrW(249) & "ng m" & ChrW(227) & " L" & ChrW(272) & " + m" & ChrW(227) & " " & ChrW(272) & "T)", "") & "." & vbCrLf & _
+          ChrW(272) & ChrW(225) & "nh s" & ChrW(7889) & " ziczac: d" & ChrW(7843) & "i ngang cao " & Format$(H, "0") & " m." & vbCrLf
+    If nThieu + nLa + nNhieu > 0 Then msg = msg & "C" & ChrW(7843) & "nh b" & ChrW(225) & "o: " & nThieu & " v" & ChrW(249) & "ng thi" & ChrW(7871) & "u m" & ChrW(227) & " L" & ChrW(272) & ", " & nLa & " m" & ChrW(227) & " L" & ChrW(272) & " l" & ChrW(7841) & ", " & nNhieu & " v" & ChrW(249) & "ng nhi" & ChrW(7873) & "u m" & ChrW(227) & " L" & ChrW(272) & " (xem danh s" & ChrW(225) & "ch)." & vbCrLf
+    If veRanh Then msg = msg & "- V" & ChrW(7869) & " ranh khoanh l" & ChrW(234) & "n l" & ChrW(7899) & "p " & lvKhoanh & " (m" & ChrW(224) & "u 160)" & IIf(nCo > 0, " - L" & ChrW(431) & "U " & ChrW(221) & ": l" & ChrW(7899) & "p n" & ChrW(224) & "y " & ChrW(273) & "ang c" & ChrW(243) & " " & nCo & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng", "") & vbCrLf
+    If veNhan Then msg = msg & "- V" & ChrW(7869) & " nh" & ChrW(227) & "n khoanh: L" & ChrW(272) & " l" & ChrW(7899) & "p " & lvMaLD & ", STT l" & ChrW(7899) & "p " & lvSTT & ", " & ChrW(272) & "T l" & ChrW(7899) & "p " & lvMaDT & ", DT l" & ChrW(7899) & "p " & lvDTich & " (cao ch" & ChrW(7919) & " " & cao & " m)" & vbCrLf
+    If nGop > 0 Then msg = msg & "L" & ChrW(431) & "U " & ChrW(221) & ": " & nGop & " nh" & ChrW(227) & "n g" & ChrW(7897) & "p ch" & ChrW(432) & "a t" & ChrW(225) & "ch (vd LUC 2601/145) - n" & ChrW(234) & "n ch" & ChrW(7841) & "y Ph" & ChrW(226) & "n nh" & ChrW(227) & "n theo th" & ChrW(7917) & "a tr" & ChrW(432) & ChrW(7899) & "c." & vbCrLf
+    msg = msg & "STT khoanh: " & stt0 & " .. " & (stt0 + nK - 1) & vbCrLf
+    msg = msg & vbCrLf & "Th" & ChrW(7921) & "c hi" & ChrW(7879) & "n?"
+    ShowStatus ""
+    If DC_ThongBao(msg, td, vbYesNo + vbQuestion) <> vbYes Then tomTat = ChrW(272) & ChrW(227) & " h" & ChrW(7911) & "y.": Exit Function
+
+    ' --- 7. ve ranh khoanh (canh giua 2 khoanh khac nhau hoac canh bien)
+    Dim nRanh As Long
+    If veRanh And Not oK5 Is Nothing Then
+        ShowStatus "Kiem ke TT08: ve ranh khoanh ..."
+        nRanh = KK_VeRanh(canh, oK5)
+    End If
+
+    ' --- 8. ve nhan + ghi danh sach khoanh
+    Dim nNhan As Long, oLD As Level, oST As Level, oDT As Level, oDTi As Level, sDT As String
+    Dim f As Integer, pFile As String, ten As String
+    If veNhan Then
+        Set oLD = KK_Lop(lvMaLD): Set oST = KK_Lop(lvSTT): Set oDT = KK_Lop(lvMaDT): Set oDTi = KK_Lop(lvDTich)
+    End If
+    ten = ActiveDesignFile.Name: i = InStrRev(ten, "."): If i > 0 Then ten = Left$(ten, i - 1)
+    pFile = "C:\DiaChinhVL\CSDL\" & ten & "_KhoanhTT08.txt"
+    Dim loiFile As String, tsH As Double, tsW As Double, tsJ As Long
+    tsH = ActiveSettings.TextStyle.Height: tsW = ActiveSettings.TextStyle.Width: tsJ = ActiveSettings.TextStyle.Justification
+    On Error Resume Next
+    If Len(Dir$("C:\DiaChinhVL\CSDL", vbDirectory)) = 0 Then MkDir "C:\DiaChinhVL\CSDL"
+    Err.Clear
+    f = FreeFile
+    Open pFile For Output As #f
+    If Err.Number <> 0 Then loiFile = Err.Description: f = 0
+    Err.Clear
+    If f > 0 Then Print #f, "STT|MaLoaiDat|MaDoiTuong|DienTich_m2|X|Y"
+    For k = 1 To nK
+        i = ord(k)
+        r = kR(i)
+        sDT = Replace(Format$(dtK(r), "0.0"), ".", ",")
+        If f > 0 Then Print #f, (stt0 + k - 1) & "|" & maLD(goc(r)) & "|" & maDT(goc(r)) & "|" & Format$(dtK(r), "0.0") & "|" & Format$(kX(i), "0.000") & "|" & Format$(kY(i), "0.000")
+        If veNhan Then
+            If KK_VeNhan(kX(i), kY(i), cao, IIf(Len(maLD(goc(r))) > 0, maLD(goc(r)), "?"), CStr(stt0 + k - 1), _
+                         IIf(Len(maDT(goc(r))) > 0, maDT(goc(r)), "?"), sDT, oLD, oST, oDT, oDTi) Then nNhan = nNhan + 1
+        End If
+        If k Mod 200 = 0 Then DoEvents
+    Next k
+    If f > 0 Then Close #f
+    ActiveSettings.TextStyle.Height = tsH: ActiveSettings.TextStyle.Width = tsW: ActiveSettings.TextStyle.Justification = tsJ
+    Err.Clear
+    On Error GoTo 0
+    ShowStatus ""
+    tomTat = ChrW(272) & ChrW(227) & " t" & ChrW(7841) & "o " & nK & " khoanh " & ChrW(273) & ChrW(7845) & "t t" & ChrW(7915) & " " & nV & " th" & ChrW(7917) & "a/v" & ChrW(249) & "ng."
+    If veRanh Then tomTat = tomTat & " V" & ChrW(7869) & " " & nRanh & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng ranh khoanh (l" & ChrW(7899) & "p " & lvKhoanh & ")."
+    If veNhan Then tomTat = tomTat & " V" & ChrW(7869) & " nh" & ChrW(227) & "n " & nNhan & " khoanh."
+    If Len(loiFile) = 0 Then
+        tomTat = tomTat & vbCrLf & "Danh s" & ChrW(225) & "ch khoanh: " & pFile
+    Else
+        tomTat = tomTat & vbCrLf & "KH" & ChrW(212) & "NG ghi " & ChrW(273) & ChrW(432) & ChrW(7907) & "c " & pFile & ": " & loiFile
+    End If
+    If KK_DsLoi.Count > 0 Then tomTat = tomTat & vbCrLf & KK_DsLoi.Count & " c" & ChrW(7843) & "nh b" & ChrW(225) & "o (b" & ChrW(7845) & "m t" & ChrW(7915) & "ng d" & ChrW(242) & "ng " & ChrW(273) & ChrW(7875) & " xem)."
+    KK08_Chay = nK
+End Function
+
+' ---------------- doc ma LD / DT trong tung vung (dung chung voi modKKGml) ----------------
+' Doc text, text node va chu trong cell tren lop nA (ma loai dat) / nB (ma doi tuong).
+' nGop = so nhan tren lop LD co ca chu va so (nhan gop chua tach).
+Public Sub KK_DocMaVung(ByVal vungs As Collection, bx1() As Double, by1() As Double, bx2() As Double, by2() As Double, _
+                        ByVal nA As Long, ByVal nB As Long, ByVal bg As Object, _
+                        maLD() As String, maDT() As String, nLD() As Long, ByRef nGop As Long)
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator, dsDT As String
+    dsDT = KK_DsMaDT()
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeText
+    esc.IncludeType msdElementTypeTextNode
+    esc.IncludeType msdElementTypeCellHeader
+    Set ee = ActiveModelReference.Scan(esc)
+    Do While ee.MoveNext
+        KK_XetChu ee.Current, vungs, bx1, by1, bx2, by2, nA, nB, bg, dsDT, maLD, maDT, nLD, nGop
+    Loop
+End Sub
+
+Private Sub KK_XetChu(ByVal el As Element, ByVal vungs As Collection, bx1() As Double, by1() As Double, _
+                      bx2() As Double, by2() As Double, ByVal nA As Long, ByVal nB As Long, ByVal bg As Object, _
+                      ByVal dsDT As String, maLD() As String, maDT() As String, nLD() As Long, ByRef nGop As Long)
+    Dim sb As ElementEnumerator, c As Element, s As String, lvE As Long, px As Double, py As Double, i As Long
+    On Error Resume Next
+    If el.Type = msdElementTypeCellHeader Then
+        Set sb = el.AsCellElement.GetSubElements
+        If sb Is Nothing Then Exit Sub
+        Do While sb.MoveNext
+            KK_XetChu sb.Current, vungs, bx1, by1, bx2, by2, nA, nB, bg, dsDT, maLD, maDT, nLD, nGop
+        Loop
+        Exit Sub
+    End If
+    If el.Type <> msdElementTypeText And el.Type <> msdElementTypeTextNode Then Exit Sub
+    lvE = el.Level.Number
+    If Err.Number <> 0 Then Exit Sub
+    If lvE <> nA And lvE <> nB Then Exit Sub
+    Set c = KK_ChuDon(el)
+    If c Is Nothing Then Exit Sub
+    s = KK_Chuan(c.AsTextElement.Text)
+    If Len(s) < 2 Or Len(s) > 20 Then Exit Sub
+    If lvE = nA And Not KK_LaChu(s) Then
+        If KK_CoChuVaSo(s) Then nGop = nGop + 1
+        Exit Sub
+    End If
+    If Len(s) > 12 Then Exit Sub
+    px = (el.Range.Low.X + el.Range.High.X) / 2#: py = (el.Range.Low.Y + el.Range.High.Y) / 2#
+    For i = 1 To vungs.Count
+        If px >= bx1(i) And px <= bx2(i) And py >= by1(i) And py <= by2(i) Then
+            If KK_TrongVung(vungs.Item(i), px, py) Then
+                If lvE = nA Then
+                    If bg.Exists("CU:" & s) Then s = bg("CU:" & s)
+                    nLD(i) = nLD(i) + 1
+                    If nLD(i) = 1 Then maLD(i) = s
+                ElseIf InStr(dsDT, "," & s & ",") > 0 Then
+                    maDT(i) = s
+                End If
+                Exit Sub
+            End If
+        End If
+    Next i
+End Sub
+
+Private Function KK_CoChuVaSo(ByVal t As String) As Boolean
+    Dim i As Long, c As Long, coC As Boolean, coS As Boolean
+    For i = 1 To Len(t)
+        c = AscW(Mid$(t, i, 1))
+        If c >= 65 And c <= 90 Then coC = True
+        If c >= 48 And c <= 57 Then coS = True
+    Next i
+    KK_CoChuVaSo = coC And coS
+End Function
+
+' ---------------- tro giup ----------------
+Private Function KK_ChuDon(ByVal el As Element) As Element
+    Dim sb As ElementEnumerator, dem As Long, c As Element
+    On Error Resume Next
+    If el.Type = msdElementTypeText Then Set KK_ChuDon = el: Exit Function
+    Set sb = el.AsTextNodeElement.GetSubElements
+    If sb Is Nothing Then Exit Function
+    Do While sb.MoveNext
+        If sb.Current.Type = msdElementTypeText Then dem = dem + 1: Set c = sb.Current
+    Loop
+    If dem = 1 Then Set KK_ChuDon = c
+End Function
+
+Private Function KK_Chuan(ByVal t As String) As String
+    Dim i As Long, ch As String, r As String
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        If AscW(ch) > 32 Then r = r & ch
+    Next i
+    KK_Chuan = UCase$(r)
+End Function
+
+Private Function KK_LaChu(ByVal t As String) As Boolean
+    Dim i As Long, c As Long
+    For i = 1 To Len(t)
+        c = AscW(Mid$(t, i, 1))
+        If Not ((c >= 65 And c <= 90) Or c = 43) Then Exit Function
+    Next i
+    KK_LaChu = (Len(t) >= 2)
+End Function
+
+Private Function KK_TrongVung(ByVal v As clsVung, ByVal x As Double, ByVal y As Double) As Boolean
+    Dim rg() As Double, k As Long
+    rg = v.ring
+    If Not DiemTrongPolygon(rg, x, y) Then Exit Function
+    For k = 1 To v.Dao.Count
+        rg = v.Dao.Item(k)
+        If DiemTrongPolygon(rg, x, y) Then Exit Function
+    Next k
+    KK_TrongVung = True
+End Function
+
+Private Function KK_KhoaDiem(ByVal x As Double, ByVal y As Double) As String
+    KK_KhoaDiem = Format$(x, "0.000") & ";" & Format$(y, "0.000")
+End Function
+
+' canh(khoa) = Array(x1y1, x2y2, "dsVung")  ; khoa = 2 dau mut sap xep
+Private Sub KK_ThemCanhRing(ByVal canh As Object, rg() As Double, ByVal iv As Long)
+    Dim n As Long, i As Long, p As String, q As String, key As String, v As Variant
+    n = UBound(rg, 1)
+    For i = 0 To n
+        p = KK_KhoaDiem(rg(i, 0), rg(i, 1))
+        If i < n Then
+            q = KK_KhoaDiem(rg(i + 1, 0), rg(i + 1, 1))
+        Else
+            q = KK_KhoaDiem(rg(0, 0), rg(0, 1))
+        End If
+        If p <> q Then
+            If p < q Then key = p & "|" & q Else key = q & "|" & p
+            If canh.Exists(key) Then
+                v = canh(key)
+                v(2) = v(2) & "," & iv
+                canh(key) = v
+            Else
+                canh.Add key, Array(p, q, CStr(iv))
+            End If
+        End If
+    Next i
+End Sub
+
+Private Function KK_Goc(ByVal i As Long) As Long
+    Do While kkPar(i) <> i
+        kkPar(i) = kkPar(kkPar(i))
+        i = kkPar(i)
+    Loop
+    KK_Goc = i
+End Function
+
+Private Sub KK_Hop(ByVal a As Long, ByVal b As Long)
+    a = KK_Goc(a): b = KK_Goc(b)
+    If a <> b Then kkPar(b) = a
+End Sub
+
+' sap xep ord theo (hang, xs) tang dan - shell sort
+Private Sub KK_SapXep(ord() As Long, hang() As Long, xs() As Double, ByVal n As Long)
+    Dim gap As Long, i As Long, j As Long, t As Long
+    gap = n \ 2
+    Do While gap > 0
+        For i = gap + 1 To n
+            t = ord(i): j = i
+            Do While j > gap
+                If hang(ord(j - gap)) > hang(t) Or (hang(ord(j - gap)) = hang(t) And xs(ord(j - gap)) > xs(t)) Then
+                    ord(j) = ord(j - gap): j = j - gap
+                Else
+                    Exit Do
+                End If
+            Loop
+            ord(j) = t
+        Next i
+        gap = gap \ 2
+    Loop
+End Sub
+
+Private Function KK_Lop(ByVal t As String) As Level
+    If IsNumeric(Trim$(t)) Then Set KK_Lop = DC_LevelTheoSo(CLng(Val(t))) Else Set KK_Lop = DC_TimLevel(t)
+End Function
+
+Private Function KK_DemLop(ByVal n As Long) As Long
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeLine
+    esc.IncludeType msdElementTypeLineString
+    esc.IncludeType msdElementTypeShape
+    esc.IncludeType msdElementTypeComplexString
+    esc.IncludeType msdElementTypeComplexShape
+    Set ee = ActiveModelReference.Scan(esc)
+    On Error Resume Next
+    Do While ee.MoveNext
+        If ee.Current.Level.Number = n Then KK_DemLop = KK_DemLop + 1
+    Loop
+End Function
+
+' Ve canh ranh khoanh: canh bien (1 vung) hoac canh giua 2 khoanh khac nhau; noi thanh day qua nut bac 2
+Private Function KK_VeRanh(ByVal canh As Object, ByVal lv As Level) As Long
+    Dim nut As Object, ke As Object, kk As Variant, v As Variant, ds() As String, a As Long, b As Long
+    Dim giu As Object, nNut As Long, nx() As Double, ny() As Double, deg() As Long, e As Variant
+    Set nut = CreateObject("Scripting.Dictionary")
+    Set giu = CreateObject("Scripting.Dictionary")
+    ReDim nx(1 To 1000): ReDim ny(1 To 1000)
+    Dim ia As Long, ib As Long, ec As Long, eA() As Long, eB() As Long
+    ReDim eA(1 To 1000): ReDim eB(1 To 1000)
+    For Each kk In canh.Keys
+        v = canh(kk)
+        ds = Split(v(2), ",")
+        If UBound(ds) = 0 Then
+            a = 1: b = 2                         ' canh bien -> giu
+        Else
+            a = KK_Goc(CLng(ds(0))): b = KK_Goc(CLng(ds(1)))
+        End If
+        If a <> b Then
+            ia = KK_IdNut(nut, CStr(v(0)), nx, ny, nNut)
+            ib = KK_IdNut(nut, CStr(v(1)), nx, ny, nNut)
+            ec = ec + 1
+            If ec > UBound(eA) Then ReDim Preserve eA(1 To ec * 2): ReDim Preserve eB(1 To ec * 2)
+            eA(ec) = ia: eB(ec) = ib
+        End If
+    Next kk
+    If ec = 0 Then Exit Function
+    ' ke canh theo nut
+    Dim ds2() As String, adj() As String, i As Long
+    ReDim deg(1 To nNut): ReDim adj(1 To nNut)
+    For i = 1 To ec
+        deg(eA(i)) = deg(eA(i)) + 1: deg(eB(i)) = deg(eB(i)) + 1
+        adj(eA(i)) = adj(eA(i)) & "," & i: adj(eB(i)) = adj(eB(i)) & "," & i
+    Next i
+    Dim daDi() As Boolean, lan As Long, n0 As Long, cur As Long, ce As Long, nxt As Long, e2 As Long, q As Long
+    Dim chuoi As String, p() As Point3d, ids() As String, w As Long, el As Element
+    ReDim daDi(1 To ec)
+    On Error Resume Next
+    For lan = 1 To 2
+        For i = 1 To ec
+            If Not daDi(i) Then
+                n0 = 0
+                If lan = 2 Then
+                    n0 = eA(i)
+                ElseIf deg(eA(i)) <> 2 Then
+                    n0 = eA(i)
+                ElseIf deg(eB(i)) <> 2 Then
+                    n0 = eB(i)
+                End If
+                If n0 > 0 Then
+                    chuoi = CStr(n0): cur = n0: ce = i
+                    Do
+                        daDi(ce) = True
+                        If eA(ce) = cur Then nxt = eB(ce) Else nxt = eA(ce)
+                        chuoi = chuoi & "," & nxt
+                        If nxt = n0 Or deg(nxt) <> 2 Then Exit Do
+                        e2 = 0
+                        ds2 = Split(Mid$(adj(nxt), 2), ",")
+                        For q = 0 To UBound(ds2)
+                            If CLng(ds2(q)) <> ce Then e2 = CLng(ds2(q)): Exit For
+                        Next q
+                        If e2 = 0 Then Exit Do
+                        If daDi(e2) Then Exit Do
+                        cur = nxt: ce = e2
+                    Loop
+                    ids = Split(chuoi, ",")
+                    Dim z As Long, hz As Long
+                    z = 0
+                    Do While z < UBound(ids)
+                        hz = z + 3000: If hz > UBound(ids) Then hz = UBound(ids)
+                        ReDim p(0 To hz - z)
+                        For w = z To hz
+                            p(w - z).X = nx(CLng(ids(w))): p(w - z).Y = ny(CLng(ids(w))): p(w - z).Z = 0#
+                        Next w
+                        Set el = Nothing
+                        If hz - z = 1 Then Set el = CreateLineElement2(Nothing, p(0), p(1)) Else Set el = CreateLineElement1(Nothing, p)
+                        If Not el Is Nothing Then
+                            Set el.Level = lv
+                            el.Color = 160: el.LineWeight = 0
+                            ActiveModelReference.AddElement el
+                            If Err.Number = 0 Then KK_VeRanh = KK_VeRanh + 1
+                        End If
+                        Err.Clear
+                        z = hz
+                    Loop
+                End If
+            End If
+        Next i
+    Next lan
+End Function
+
+Private Function KK_IdNut(ByVal nut As Object, ByVal key As String, nx() As Double, ny() As Double, ByRef nNut As Long) As Long
+    Dim p As Long
+    If nut.Exists(key) Then KK_IdNut = nut(key): Exit Function
+    nNut = nNut + 1
+    If nNut > UBound(nx) Then ReDim Preserve nx(1 To nNut * 2): ReDim Preserve ny(1 To nNut * 2)
+    p = InStr(key, ";")
+    nx(nNut) = Val(Replace(Left$(key, p - 1), ",", "."))
+    ny(nNut) = Val(Replace(Mid$(key, p + 1), ",", "."))
+    nut.Add key, nNut
+    KK_IdNut = nNut
+End Function
+
+' Nhan khoanh: [LD] [STT] / [DT] [Dien tich] - cot trai can phai, cot phai can trai, quanh diem (x,y)
+Private Function KK_VeNhan(ByVal x As Double, ByVal y As Double, ByVal h As Double, _
+                           ByVal sLD As String, ByVal sSTT As String, ByVal sDT As String, ByVal sDTich As String, _
+                           ByVal oLD As Level, ByVal oST As Level, ByVal oDT As Level, ByVal oDTi As Level) As Boolean
+    Dim g As Double, dy As Double, n As Long
+    g = h * 0.4: dy = h * 0.7
+    n = n + KK_Chu(sLD, x - g, y + dy, h, msdTextJustificationRightCenter, oLD)
+    n = n + KK_Chu(sSTT, x + g, y + dy, h, msdTextJustificationLeftCenter, oST)
+    n = n + KK_Chu(sDT, x - g, y - dy, h, msdTextJustificationRightCenter, oDT)
+    n = n + KK_Chu(sDTich, x + g, y - dy, h, msdTextJustificationLeftCenter, oDTi)
+    KK_VeNhan = (n = 4)
+End Function
+
+Private Function KK_Chu(ByVal s As String, ByVal x As Double, ByVal y As Double, ByVal h As Double, _
+                        ByVal canLe As Long, ByVal lv As Level) As Long
+    Dim t As Element
+    On Error Resume Next
+    ActiveSettings.TextStyle.Height = h: ActiveSettings.TextStyle.Width = h
+    ActiveSettings.TextStyle.Justification = canLe
+    Set t = CreateTextElement1(Nothing, s, Point3dFromXYZ(x, y, 0#), Matrix3dIdentity)
+    If t Is Nothing Then Err.Clear: Exit Function
+    If Not lv Is Nothing Then Set t.Level = lv
+    ActiveModelReference.AddElement t
+    If Err.Number = 0 Then KK_Chu = 1
+    Err.Clear
+End Function
