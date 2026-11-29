@@ -114,9 +114,10 @@ End Function
 
 ' Ve diem: lv, co chu (m); hien ten / H / ma; kieu ky hieu 0 = vong tron, 1 = dau cong
 Public Function DM_Ve(ByVal lvSo As Long, ByVal cao As Double, ByVal coTen As Boolean, ByVal coH As Boolean, _
-                      ByVal coMa As Boolean, ByVal kieu As Long, ByVal soLeH As Long) As Long
+                      ByVal coMa As Boolean, ByVal kieu As Long, ByVal soLeH As Long, _
+                      Optional ByVal coXY As Boolean = False) As Long
     Dim i As Long, lv As Level, r As Double, x As Double, y As Double, d As Double
-    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, s As String
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, s As String, yd As Double, hXY As Double
     If DM_N = 0 Then Exit Function
     Set lv = DC_LevelTheoSo(lvSo)
     r = cao * 0.25
@@ -133,6 +134,14 @@ Public Function DM_Ve(ByVal lvSo As Long, ByVal cao As Double, ByVal coTen As Bo
         If coH And Len(DM_H(i)) > 0 Then s = Format$(SoDM(DM_H(i)), IIf(soLeH > 0, "0." & String$(soLeH, "0"), "0"))
         If coMa And Len(DM_Ma(i)) > 0 Then s = s & IIf(Len(s) > 0, "  ", "") & DM_Ma(i)
         If Len(s) > 0 Then VeChuDM x + cao * 0.4, y - cao * 0.15, s, cao * 0.8, lv, msdTextJustificationLeftTop
+        ' SUA 22/11: hien toa do X (Bac) dong tren, Y (Dong) dong duoi
+        If coXY Then
+            hXY = cao * 0.7
+            yd = y - cao * 0.15
+            If Len(s) > 0 Then yd = yd - cao * 0.8 * 1.4
+            VeChuDM x + cao * 0.4, yd, "X=" & Format$(DM_X(i), "0.000"), hXY, lv, msdTextJustificationLeftTop
+            VeChuDM x + cao * 0.4, yd - hXY * 1.4, "Y=" & Format$(DM_Y(i), "0.000"), hXY, lv, msdTextJustificationLeftTop
+        End If
         If i = 1 Then
             x1 = x: x2 = x: y1 = y: y2 = y
         Else
