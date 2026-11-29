@@ -23,6 +23,8 @@ Private pPos() As String           ' vi tri ky tu tung phan noi bang "|"
 Private pRac() As Boolean          ' chu chi gom "/" (rac)
 Private pLa() As Boolean           ' chu co so nhung khong hieu -> vung nghi ngo
 Private pN As Long
+Private pLv() As Long               ' SUA 13/11: lop hien tai cua chu
+Private pLvSo As Long, pLvDT As Long
 
 Public Function PN_Chay(ByVal ranhCSV As String, ByVal nguonCSV As String, _
                         ByVal lvSo As String, ByVal lvLD As String, ByVal lvDT As String, _
@@ -71,7 +73,7 @@ Public Function PN_Chay(ByVal ranhCSV As String, ByVal nguonCSV As String, _
     ShowStatus "Phan nhan: doc chu ..."
     Set pEl = New Collection: pN = 0
     ReDim pS(1 To 1000): ReDim pX(1 To 1000): ReDim pY(1 To 1000): ReDim pH(1 To 1000)
-    ReDim pDX(1 To 1000): ReDim pDY(1 To 1000)
+    ReDim pDX(1 To 1000): ReDim pDY(1 To 1000): ReDim pLv(1 To 1000)
     Dim esc As ElementScanCriteria, ee As ElementEnumerator, el As Element, c As Element, lvE As Long, ok As Boolean
     Dim s As String, rot As Matrix3d, ddx As Double, ddy As Double, L As Double
     Set esc = New ElementScanCriteria
@@ -96,9 +98,11 @@ Public Function PN_Chay(ByVal ranhCSV As String, ByVal nguonCSV As String, _
                     If pN > UBound(pS) Then
                         ReDim Preserve pS(1 To pN * 2): ReDim Preserve pX(1 To pN * 2): ReDim Preserve pY(1 To pN * 2)
                         ReDim Preserve pH(1 To pN * 2): ReDim Preserve pDX(1 To pN * 2): ReDim Preserve pDY(1 To pN * 2)
+                        ReDim Preserve pLv(1 To pN * 2)
                     End If
                     pEl.Add el
                     pS(pN) = s
+                    pLv(pN) = lvE
                     pX(pN) = (el.Range.Low.X + el.Range.High.X) / 2#
                     pY(pN) = (el.Range.Low.Y + el.Range.High.Y) / 2#
                     pH(pN) = c.AsTextElement.TextStyle.Height
@@ -131,6 +135,8 @@ Public Function PN_Chay(ByVal ranhCSV As String, ByVal nguonCSV As String, _
     Next j
 
     ' --- 5. quyet dinh tung vung
+    Set o = DC_TimLevel(lvSo): If o Is Nothing Then pLvSo = -99 Else pLvSo = o.Number
+    Set o = DC_TimLevel(lvDT): If o Is Nothing Then pLvDT = -99 Else pLvDT = o.Number
     ShowStatus "Phan nhan: quyet dinh ..."
     Dim dsChu() As String, nVungSua As Long, nNghi As Long, ly As String, ghi As String
     ReDim dsChu(1 To nV)
@@ -379,7 +385,12 @@ Private Function PN_QuyetDinh(ByVal ds As String, ByRef ghi As String) As String
             Dim a1 As Double, a2 As Double
             a1 = pDX(j1) * pX(j1) + pDY(j1) * pY(j1)
             a2 = pDX(j1) * pX(j2) + pDY(j1) * pY(j2)
-            If doc >= hh * 0.6 And doc <= hh * 4# And ngang <= hh * 4# Then
+            If pLv(j1) = pLvSo And pLv(j2) = pLvDT And pLvSo <> pLvDT Then
+                ' SUA 13/11: 2 so da nam dung lop (so thua / dien tich) -> giu nguyen vai tro
+                PN_DatVai j1, bk(1), "S": PN_DatVai j2, bk(2), "D"
+            ElseIf pLv(j2) = pLvSo And pLv(j1) = pLvDT And pLvSo <> pLvDT Then
+                PN_DatVai j2, bk(2), "S": PN_DatVai j1, bk(1), "D"
+            ElseIf doc >= hh * 0.6 And doc <= hh * 4# And ngang <= hh * 4# Then
                 ' chong tren/duoi: tren = so thua
                 If u1 > u2 Then
                     PN_DatVai j1, bk(1), "S": PN_DatVai j2, bk(2), "D"
@@ -451,7 +462,7 @@ Private Sub PN_ThucHien(ByVal j As Long, ByVal oSo As Level, ByVal oLD As Level,
     Set te = c
     Dim rot As Matrix3d, dx As Double, dy As Double, L As Double, h As Double, rw As Double, rh As Double
     Dim cx As Double, cy As Double, ca As Double, sa As Double, f As Double, nt As TextElement, ts As Object
-    Dim moi As New Collection, nLen As Long
+    Dim moi As New Collection, nLen As Long, lenN As Long
     rot = te.Rotation
     dx = rot.RowX.X: dy = rot.RowY.X
     If Err.Number <> 0 Then Err.Clear: dx = 1#: dy = 0#
@@ -479,10 +490,20 @@ Private Sub PN_ThucHien(ByVal j As Long, ByVal oSo As Level, ByVal oLD As Level,
         moi.Add nt
     Next i
     Err.Clear
+    Dim daThem As New Collection
     For i = 1 To moi.Count
         ActiveModelReference.AddElement moi.Item(i)
+        If Err.Number <> 0 Then
+            ' SUA 13/11: loi giua chung -> go cac chu vua them (tranh nhan kep)
+            Err.Clear
+            For lenN = 1 To daThem.Count
+                ActiveModelReference.RemoveElement daThem.Item(lenN)
+                Err.Clear
+            Next lenN
+            Exit Sub
+        End If
+        daThem.Add moi.Item(i)
     Next i
-    If Err.Number <> 0 Then Err.Clear: Exit Sub
     nMoi = nMoi + moi.Count
     Set el.Level = oLuu: el.Rewrite
     If Err.Number = 0 Then nLuu = nLuu + 1
