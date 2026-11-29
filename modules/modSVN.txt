@@ -1,0 +1,275 @@
+'============================================================
+' modSVN - KET NOI KHO BAN DO SVN (SUA 25/11)
+'   Dung svn.exe (TortoiseSVN command line tools) + mat khau da luu cua TortoiseSVN.
+'   File dgn dang mo phai nam trong thu muc da checkout tu SVN.
+'   Menu He thong -> Kho ban do SVN:
+'     SVNTT  Trang thai to dang mo (ban moi hon? ai dang giu khoa?)
+'     SVNCN  Lay to moi nhat   (doi tam sang file khac -> svn update -> mo lai)
+'     SVNCNT Lay moi ca thu muc (xa)
+'     SVNKHOA Nhan sua to nay   (svn lock)
+'     SVNGUI Gui len SVN        (kiem tra gui TW -> svn commit, nha khoa)
+'     SVNMO  Tra khoa           (svn unlock)
+'     SVNLS  Lich su to         (svn log)
+'   Khong luu mat khau trong code. Lenh commit luon hoi lai truoc khi gui.
+'============================================================
+Option Explicit
+
+Private Const SV_TAM As String = "C:\DiaChinhVL\svn_tam.dgn"
+Private Const SV_OUT As String = "C:\DiaChinhVL\svn_out.txt"
+
+Private Function SV_TD() As String
+    SV_TD = "Kho b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " SVN"
+End Function
+
+' Chay svn <thamSo> (an cua so, cho xong). Tra ve ma thoat; ra = noi dung in ra.
+Private Function SV_Chay(ByVal thamSo As String, ByRef ra As String) As Long
+    Dim sh As Object, cmd As String, f As Integer, s As String
+    ra = ""
+    On Error Resume Next
+    If Len(Dir$("C:\DiaChinhVL", vbDirectory)) = 0 Then MkDir "C:\DiaChinhVL"
+    If Len(Dir$(SV_OUT)) > 0 Then Kill SV_OUT
+    Err.Clear
+    Set sh = CreateObject("WScript.Shell")
+    cmd = "cmd.exe /s /c "" set LANG=C&& set LC_ALL=C&& svn " & thamSo & " --non-interactive > """ & SV_OUT & """ 2>&1 """
+    SV_Chay = sh.Run(cmd, 0, True)
+    If Err.Number <> 0 Then ra = "Khong chay duoc svn: " & Err.Description: SV_Chay = -1: Exit Function
+    f = FreeFile
+    Open SV_OUT For Input As #f
+    If Err.Number = 0 Then
+        Do While Not EOF(f)
+            Line Input #f, s
+            ra = ra & s & vbCrLf
+        Loop
+        Close #f
+    End If
+    Err.Clear
+End Function
+
+Private Function SV_Q(ByVal s As String) As String
+    SV_Q = """" & s & """"
+End Function
+
+' Gia tri cua dong "Ten: gia tri" trong ket qua svn info
+Private Function SV_Dong(ByVal ra As String, ByVal ten As String) As String
+    Dim d() As String, i As Long
+    d = Split(Replace(ra, vbCr, ""), vbLf)
+    For i = 0 To UBound(d)
+        If Left$(d(i), Len(ten) + 1) = ten & ":" Then SV_Dong = Trim$(Mid$(d(i), Len(ten) + 2)): Exit Function
+    Next i
+End Function
+
+Private Function SV_FileDangMo() As String
+    On Error Resume Next
+    SV_FileDangMo = ActiveDesignFile.FullName
+End Function
+
+Private Function SV_ThuMuc(ByVal p As String) As String
+    SV_ThuMuc = Left$(p, InStrRev(p, "\") - 1)
+End Function
+
+Private Function SV_TenFile(ByVal p As String) As String
+    SV_TenFile = Mid$(p, InStrRev(p, "\") + 1)
+End Function
+
+' Kiem tra file nam trong ban checkout; tra ve URL tren may chu (rong = khong phai)
+Private Function SV_URL(ByVal p As String, ByRef loi As String) As String
+    Dim ra As String
+    If SV_Chay("info " & SV_Q(p), ra) <> 0 Then
+        If InStr(ra, "not recognized") > 0 Or InStr(ra, "khong") > 0 Then
+            loi = "M" & ChrW(225) & "y ch" & ChrW(432) & "a c" & ChrW(243) & " svn.exe (c" & ChrW(224) & "i TortoiseSVN k" & ChrW(232) & "m command line client tools)."
+        Else
+            loi = "File n" & ChrW(224) & "y kh" & ChrW(244) & "ng n" & ChrW(7857) & "m trong th" & ChrW(432) & " m" & ChrW(7909) & "c " & ChrW(273) & ChrW(227) & " checkout t" & ChrW(7915) & " SVN:" & vbCrLf & p & vbCrLf & vbCrLf & Left$(ra, 400)
+        End If
+        Exit Function
+    End If
+    SV_URL = SV_Dong(ra, "URL")
+End Function
+
+Private Function SV_KiemFile(ByRef p As String, ByRef url As String) As Boolean
+    Dim loi As String
+    p = SV_FileDangMo()
+    If Len(p) = 0 Then DC_ThongBao "Ch" & ChrW(432) & "a m" & ChrW(7903) & " file b" & ChrW(7843) & "n v" & ChrW(7869) & ".", SV_TD, vbExclamation: Exit Function
+    url = SV_URL(p, loi)
+    If Len(url) = 0 Then DC_ThongBao loi, SV_TD, vbExclamation: Exit Function
+    SV_KiemFile = True
+End Function
+
+' ---------------- TRANG THAI ----------------
+Public Sub DC_SvnTrangThai()
+    Dim p As String, url As String, ra As String, raH As String, msg As String, revM As String, revH As String
+    Dim khoa As String, sua As Boolean
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    ShowStatus "SVN: dang hoi may chu ..."
+    SV_Chay "info " & SV_Q(p), ra
+    revM = SV_Dong(ra, "Last Changed Rev")
+    SV_Chay "info " & SV_Q(url), raH
+    revH = SV_Dong(raH, "Last Changed Rev")
+    khoa = SV_Dong(raH, "Lock Owner")
+    SV_Chay "status " & SV_Q(p), ra
+    sua = (Left$(ra, 1) = "M")
+    ShowStatus ""
+    msg = "T" & ChrW(7901) & ": " & SV_TenFile(p) & vbCrLf & "Tr" & ChrW(234) & "n SVN: " & url & vbCrLf & vbCrLf
+    msg = msg & "B" & ChrW(7843) & "n tr" & ChrW(234) & "n m" & ChrW(225) & "y: r" & revM & "   |   B" & ChrW(7843) & "n tr" & ChrW(234) & "n m" & ChrW(225) & "y ch" & ChrW(7911) & ": r" & revH
+    If Len(revH) = 0 Then
+        msg = msg & vbCrLf & "Kh" & ChrW(244) & "ng h" & ChrW(7887) & "i " & ChrW(273) & ChrW(432) & ChrW(7907) & "c m" & ChrW(225) & "y ch" & ChrW(7911) & ":" & vbCrLf & Left$(raH, 300)
+    ElseIf Val(revH) > Val(revM) Then
+        msg = msg & vbCrLf & "-> C" & ChrW(211) & " B" & ChrW(7842) & "N M" & ChrW(7898) & "I H" & ChrW(416) & "N tr" & ChrW(234) & "n SVN: b" & ChrW(7845) & "m 'L" & ChrW(7845) & "y t" & ChrW(7901) & " m" & ChrW(7899) & "i nh" & ChrW(7845) & "t' tr" & ChrW(432) & ChrW(7899) & "c khi s" & ChrW(7917) & "a."
+    Else
+        msg = msg & vbCrLf & "-> " & ChrW(272) & "ang l" & ChrW(224) & " b" & ChrW(7843) & "n m" & ChrW(7899) & "i nh" & ChrW(7845) & "t."
+    End If
+    If sua Then msg = msg & vbCrLf & "-> C" & ChrW(243) & " s" & ChrW(7917) & "a tr" & ChrW(234) & "n m" & ChrW(225) & "y CH" & ChrW(431) & "A G" & ChrW(7916) & "I."
+    If Len(khoa) > 0 Then
+        msg = msg & vbCrLf & "-> " & ChrW(272) & "ANG KH" & ChrW(211) & "A b" & ChrW(7903) & "i: " & khoa & " (" & SV_Dong(raH, "Lock Created") & ")"
+    Else
+        msg = msg & vbCrLf & "-> Ch" & ChrW(432) & "a ai nh" & ChrW(7853) & "n s" & ChrW(7917) & "a (kh" & ChrW(244) & "ng kh" & ChrW(243) & "a)."
+    End If
+    DC_ThongBao msg, SV_TD, vbInformation
+End Sub
+
+' ---------------- LAY MOI ----------------
+' File dang mo bi MicroStation giu -> doi tam sang ban sao, update, mo lai.
+Public Sub DC_SvnLayMoi()
+    SV_BatDauCapNhat False
+End Sub
+
+Public Sub DC_SvnLayMoiThuMuc()
+    SV_BatDauCapNhat True
+End Sub
+
+Private Sub SV_BatDauCapNhat(ByVal caThuMuc As Boolean)
+    Dim p As String, url As String, ra As String, dich As String
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    If InStr(p, " ") > 0 Then
+        DC_ThongBao ChrW(272) & ChrW(432) & ChrW(7901) & "ng d" & ChrW(7851) & "n c" & ChrW(243) & " d" & ChrW(7845) & "u c" & ChrW(225) & "ch - h" & ChrW(227) & "y " & ChrW(273) & ChrW(243) & "ng file r" & ChrW(7891) & "i d" & ChrW(249) & "ng TortoiseSVN Update.", SV_TD, vbExclamation
+        Exit Sub
+    End If
+    SV_Chay "status " & SV_Q(p), ra
+    If Left$(ra, 1) = "M" Then
+        If DC_ThongBao("T" & ChrW(7901) & " n" & ChrW(224) & "y c" & ChrW(243) & " s" & ChrW(7917) & "a CH" & ChrW(431) & "A G" & ChrW(7916) & "I. File b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " kh" & ChrW(244) & "ng g" & ChrW(7897) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c: n" & ChrW(7871) & "u tr" & ChrW(234) & "n SVN c" & ChrW(243) & " b" & ChrW(7843) & "n m" & ChrW(7899) & "i h" & ChrW(417) & "n s" & ChrW(7869) & " b" & ChrW(225) & "o xung " & ChrW(273) & ChrW(7897) & "t." & vbCrLf & "V" & ChrW(7851) & "n l" & ChrW(7845) & "y m" & ChrW(7899) & "i?", SV_TD, vbYesNo + vbExclamation) <> vbYes Then Exit Sub
+    End If
+    If caThuMuc Then dich = SV_ThuMuc(p) Else dich = p
+    On Error Resume Next
+    ActiveDesignFile.Save
+    Err.Clear
+    FileCopy p, SV_TAM
+    If Err.Number <> 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng t" & ChrW(7841) & "o " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file t" & ChrW(7841) & "m " & SV_TAM & ": " & Err.Description, SV_TD, vbExclamation
+        Exit Sub
+    End If
+    On Error GoTo 0
+    DC_GhiNhieuCauHinh Array("SVN_CHO_DICH", dich, "SVN_CHO_MO", p)
+    ' chuoi key-in: mo file tam -> chay buoc 2 (svn update) -> mo lai file goc
+    CadInputQueue.SendKeyin "rd=" & SV_TAM
+    CadInputQueue.SendKeyin "vba run [DiaChinhVL]modSVN.SV_Buoc2"
+End Sub
+
+Public Sub SV_Buoc2()
+    Dim dich As String, p As String, ra As String, kq As Long
+    dich = DC_DocCauHinh("SVN_CHO_DICH", "")
+    p = DC_DocCauHinh("SVN_CHO_MO", "")
+    If Len(dich) = 0 Or Len(p) = 0 Then Exit Sub
+    ShowStatus "SVN: dang lay ban moi ..."
+    kq = SV_Chay("update " & SV_Q(dich), ra)
+    DC_GhiNhieuCauHinh Array("SVN_CHO_DICH", "", "SVN_CHO_MO", "", "SVN_KQ", IIf(kq = 0, "OK", "LOI") & "|" & Replace(Replace(Left$(ra, 600), vbCrLf, " / "), "|", "/"))
+    ShowStatus ""
+    CadInputQueue.SendKeyin "rd=" & p
+    CadInputQueue.SendKeyin "vba run [DiaChinhVL]modSVN.SV_Buoc3"
+End Sub
+
+Public Sub SV_Buoc3()
+    Dim s As String, p As Long
+    s = DC_DocCauHinh("SVN_KQ", "")
+    If Len(s) = 0 Then Exit Sub
+    DC_GhiCauHinh "SVN_KQ", ""
+    p = InStr(s, "|")
+    If Left$(s, p - 1) = "OK" Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " l" & ChrW(7845) & "y b" & ChrW(7843) & "n m" & ChrW(7899) & "i t" & ChrW(7915) & " SVN." & vbCrLf & vbCrLf & Replace(Mid$(s, p + 1), " / ", vbCrLf), SV_TD, vbInformation
+    Else
+        DC_ThongBao "L" & ChrW(7895) & "i khi l" & ChrW(7845) & "y b" & ChrW(7843) & "n m" & ChrW(7899) & "i (n" & ChrW(7871) & "u b" & ChrW(225) & "o 'locked' / 'cleanup': d" & ChrW(249) & "ng TortoiseSVN Clean up):" & vbCrLf & vbCrLf & Replace(Mid$(s, p + 1), " / ", vbCrLf), SV_TD, vbExclamation
+    End If
+End Sub
+
+' ---------------- NHAN SUA (LOCK) ----------------
+Public Sub DC_SvnNhanSua()
+    Dim p As String, url As String, ra As String, msg As String, raH As String
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    msg = "DiaChinhVL - " & Environ$("USERNAME") & " dang sua"
+    ShowStatus "SVN: dang khoa to ..."
+    If SV_Chay("lock " & SV_Q(p) & " -m " & SV_Q(msg), ra) = 0 And InStr(LCase$(ra), "locked by user") > 0 Then
+        ShowStatus ""
+        If DC_ThongBao("Anh/ch" & ChrW(7883) & " " & ChrW(273) & ChrW(227) & " nh" & ChrW(7853) & "n s" & ChrW(7917) & "a t" & ChrW(7901) & " n" & ChrW(224) & "y (kh" & ChrW(243) & "a tr" & ChrW(234) & "n SVN)." & vbCrLf & _
+                       "N" & ChrW(7871) & "u file " & ChrW(273) & "ang m" & ChrW(7903) & " ch" & ChrW(7881) & " " & ChrW(273) & ChrW(7885) & "c, c" & ChrW(7847) & "n m" & ChrW(7903) & " l" & ChrW(7841) & "i " & ChrW(273) & ChrW(7875) & " s" & ChrW(7917) & "a " & ChrW(273) & ChrW(432) & ChrW(7907) & "c. M" & ChrW(7903) & " l" & ChrW(7841) & "i ngay?", SV_TD, vbYesNo + vbQuestion) = vbYes Then
+            If InStr(p, " ") = 0 Then CadInputQueue.SendKeyin "rd=" & p
+        End If
+        Exit Sub
+    End If
+    ShowStatus ""
+    SV_Chay "info " & SV_Q(url), raH
+    If Len(SV_Dong(raH, "Lock Owner")) > 0 Then
+        DC_ThongBao "T" & ChrW(7901) & " n" & ChrW(224) & "y " & ChrW(273) & "ang do " & SV_Dong(raH, "Lock Owner") & " gi" & ChrW(7919) & " (t" & ChrW(7915) & " " & SV_Dong(raH, "Lock Created") & ")." & vbCrLf & "Ch" & ChrW(7901) & " ng" & ChrW(432) & ChrW(7901) & "i " & ChrW(273) & ChrW(243) & " g" & ChrW(7917) & "i l" & ChrW(234) & "n ho" & ChrW(7863) & "c tr" & ChrW(7843) & " kh" & ChrW(243) & "a.", SV_TD, vbExclamation
+    ElseIf InStr(LCase$(ra), "out of date") > 0 Or InStr(LCase$(ra), "out-of-date") > 0 Then
+        DC_ThongBao "B" & ChrW(7843) & "n tr" & ChrW(234) & "n m" & ChrW(225) & "y c" & ChrW(361) & " h" & ChrW(417) & "n SVN - b" & ChrW(7845) & "m 'L" & ChrW(7845) & "y t" & ChrW(7901) & " m" & ChrW(7899) & "i nh" & ChrW(7845) & "t' tr" & ChrW(432) & ChrW(7899) & "c r" & ChrW(7891) & "i nh" & ChrW(7853) & "n s" & ChrW(7917) & "a.", SV_TD, vbExclamation
+    Else
+        DC_ThongBao "Kh" & ChrW(244) & "ng kh" & ChrW(243) & "a " & ChrW(273) & ChrW(432) & ChrW(7907) & "c:" & vbCrLf & Left$(ra, 600), SV_TD, vbExclamation
+    End If
+End Sub
+
+' ---------------- GUI LEN (COMMIT) ----------------
+Public Sub DC_SvnGuiLen()
+    Dim p As String, url As String, ra As String, nLoi As Long, tom As String, nV As Long, ghi As String, msg As String, kq As Long
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    On Error Resume Next
+    ActiveDesignFile.Save
+    Err.Clear
+    On Error GoTo 0
+    SV_Chay "status " & SV_Q(p), ra
+    If Left$(ra, 1) <> "M" Then
+        DC_ThongBao "T" & ChrW(7901) & " n" & ChrW(224) & "y kh" & ChrW(244) & "ng c" & ChrW(243) & " g" & ChrW(236) & " thay " & ChrW(273) & ChrW(7893) & "i so v" & ChrW(7899) & "i SVN - kh" & ChrW(244) & "ng c" & ChrW(7847) & "n g" & ChrW(7917) & "i.", SV_TD, vbInformation
+        Exit Sub
+    End If
+    ' kiem tra gui TW truoc (thiet lap cua form Kiem tra vung thua)
+    ShowStatus "SVN: kiem tra truoc khi gui ..."
+    nV = KV_KiemTra(DC_DocCauHinh("KV_RANH", "10,23,31"), DC_DocCauHinh("KV_SO", "13"), DC_DocCauHinh("KV_LD", "2"), _
+                    DC_DocCauHinh("KV_DT", "4"), Val(Replace(DC_DocCauHinh("KV_SNAP2", "0.001"), ",", ".")), _
+                    (DC_DocCauHinh("KV_GIAO", "1") = "1"), tom)
+    If Not KV_DsLoi Is Nothing Then nLoi = KV_DsLoi.Count
+    ShowStatus ""
+    msg = "G" & ChrW(7917) & "i t" & ChrW(7901) & " " & SV_TenFile(p) & " l" & ChrW(234) & "n SVN?" & vbCrLf & vbCrLf & "Ki" & ChrW(7875) & "m tra g" & ChrW(7917) & "i TW: "
+    If nLoi = 0 Then msg = msg & ChrW(272) & "" & ChrW(7840) & "T (" & nV & " v" & ChrW(249) & "ng)." Else msg = msg & nLoi & " L" & ChrW(7894) & "I (m" & ChrW(7903) & " Ki" & ChrW(7875) & "m tra v" & ChrW(249) & "ng th" & ChrW(7917) & "a " & ChrW(273) & ChrW(7875) & " xem)." & vbCrLf & Left$(tom, 400)
+    If DC_ThongBao(msg, SV_TD, vbYesNo + IIf(nLoi = 0, vbQuestion, vbExclamation)) <> vbYes Then Exit Sub
+    ghi = InputBox("Ghi chu (khong dau), vd: sua ranh thua 145, 146:", "SVN commit", "")
+    msg = "DiaChinhVL: " & SV_TenFile(p) & " - " & Environ$("USERNAME") & " - kiem tra TW: " & IIf(nLoi = 0, "dat", nLoi & " loi")
+    If Len(Trim$(ghi)) > 0 Then msg = msg & " - " & Replace(Trim$(ghi), """", "'")
+    ShowStatus "SVN: dang gui ..."
+    kq = SV_Chay("commit " & SV_Q(p) & " -m " & SV_Q(msg), ra)
+    ShowStatus ""
+    If kq = 0 And InStr(ra, "Committed revision") > 0 Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " g" & ChrW(7917) & "i l" & ChrW(234) & "n SVN (kh" & ChrW(243) & "a " & ChrW(273) & ChrW(227) & " tr" & ChrW(7843) & ")." & vbCrLf & vbCrLf & Left$(ra, 400), SV_TD, vbInformation
+    Else
+        DC_ThongBao "G" & ChrW(7917) & "i KH" & ChrW(212) & "NG th" & ChrW(224) & "nh c" & ChrW(244) & "ng:" & vbCrLf & vbCrLf & Left$(ra, 800), SV_TD, vbExclamation
+    End If
+End Sub
+
+' ---------------- TRA KHOA ----------------
+Public Sub DC_SvnTraKhoa()
+    Dim p As String, url As String, ra As String
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    If DC_ThongBao("Tr" & ChrW(7843) & " kh" & ChrW(243) & "a t" & ChrW(7901) & " " & SV_TenFile(p) & " (kh" & ChrW(244) & "ng g" & ChrW(7917) & "i thay " & ChrW(273) & ChrW(7893) & "i)?", SV_TD, vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    If SV_Chay("unlock " & SV_Q(p), ra) = 0 Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " tr" & ChrW(7843) & " kh" & ChrW(243) & "a.", SV_TD, vbInformation
+    Else
+        DC_ThongBao "Kh" & ChrW(244) & "ng tr" & ChrW(7843) & " kh" & ChrW(243) & "a " & ChrW(273) & ChrW(432) & ChrW(7907) & "c:" & vbCrLf & Left$(ra, 600), SV_TD, vbExclamation
+    End If
+End Sub
+
+' ---------------- LICH SU ----------------
+Public Sub DC_SvnLichSu()
+    Dim p As String, url As String, ra As String
+    If Not SV_KiemFile(p, url) Then Exit Sub
+    ShowStatus "SVN: doc lich su ..."
+    SV_Chay "log -l 12 " & SV_Q(p), ra
+    ShowStatus ""
+    ra = Replace(ra, "------------------------------------------------------------------------", "---")
+    If Len(ra) > 1800 Then ra = Left$(ra, 1800) & vbCrLf & "..."
+    DC_ThongBao "L" & ChrW(7883) & "ch s" & ChrW(7917) & " " & SV_TenFile(p) & ":" & vbCrLf & vbCrLf & ra, SV_TD, vbInformation
+End Sub
