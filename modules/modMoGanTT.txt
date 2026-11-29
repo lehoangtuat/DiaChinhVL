@@ -10,14 +10,14 @@ End Sub
 Public Sub ChayGanTT(ByVal path As String, ByVal lvSo As String, ByVal lvTo As String, _
                      ByVal lvLoai As String, ByVal lvChu As String, ByVal lvDC As String, _
                      ByVal lvNhan As String, ByVal cao As Double, ByVal veNhan As Boolean, _
-                     Optional ByVal xoaCu As Boolean = False)
+                     Optional ByVal xoaCu As Boolean = False, Optional ByVal lvDT As String = "")
     Dim vungs As Collection
     Set vungs = MoCSDL(path)
     If vungs.Count = 0 Then MsgBox "CSDL rong / khong doc duoc: " & path, vbExclamation: Exit Sub
 
     ' SUA 13/10/2026: khong bat buoc level so thua; bao level nhap ma khong co
     Dim thieu As String, lvX As Variant
-    For Each lvX In Array(lvSo, lvTo, lvLoai, lvChu, lvDC)
+    For Each lvX In Array(lvSo, lvTo, lvLoai, lvChu, lvDC, lvDT)
         If Len(Trim$(lvX)) > 0 Then
             If DC_TimLevel(CStr(lvX)) Is Nothing Then thieu = thieu & " " & Trim$(lvX)
         End If
@@ -44,6 +44,13 @@ Public Sub ChayGanTT(ByVal path As String, ByVal lvSo As String, ByVal lvTo As S
     nLoai = GanTruongCSDL2(vungs, lvLoai, "loai_dat")
     nChu = GanTruongCSDL2(vungs, lvChu, "ten_chu")
     nDC = GanTruongCSDL2(vungs, lvDC, "dia_chi")
+    ' SUA 29/11: dien tich - co level -> lay so tren nhan; de trong -> tinh tu ranh (tu dong)
+    Dim nDT As Long, dtTuDong As Boolean
+    If Len(Trim$(lvDT)) > 0 Then
+        nDT = GanDienTichNhan(vungs, lvDT)
+    Else
+        nDT = GanDienTichTuDong(vungs): dtTuDong = True
+    End If
 
     Dim ok As Boolean
     ok = LuuCSDL(vungs, path)
@@ -65,6 +72,7 @@ Public Sub ChayGanTT(ByVal path As String, ByVal lvSo As String, ByVal lvTo As S
     DC_ThongBao "S" & ChrW(7889) & " th" & ChrW(7917) & "a: " & vungs.Count & vbCrLf & _
            "G" & ChrW(225) & "n s" & ChrW(7889) & " th" & ChrW(7917) & "a: " & nSo & " ; t" & ChrW(7901) & ": " & nTo & " ; lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t: " & nLoai & vbCrLf & _
            "T" & ChrW(234) & "n ch" & ChrW(7911) & ": " & nChu & " ; " & ChrW(273) & ChrW(7883) & "a ch" & ChrW(7881) & ": " & nDC & vbCrLf & _
+           "Di" & ChrW(7879) & "n t" & ChrW(237) & "ch: " & nDT & IIf(dtTuDong, " (t" & ChrW(7921) & " " & ChrW(273) & ChrW(7897) & "ng t" & ChrW(7915) & " ranh)", " (theo nh" & ChrW(227) & "n)") & vbCrLf & _
            IIf(ok, ChrW(272) & ChrW(227) & " c" & ChrW(7853) & "p nh" & ChrW(7853) & "t CSDL.", "KH" & ChrW(212) & "NG l" & ChrW(432) & "u " & ChrW(273) & ChrW(432) & ChrW(7907) & "c CSDL!"), "G" & ChrW(225) & "n th" & ChrW(244) & "ng tin", IIf(ok, vbInformation, vbExclamation)
 End Sub
 
@@ -101,6 +109,83 @@ Private Function GanTruongCSDL2(ByVal vungs As Collection, ByVal levelName As St
         End If
     Loop
     GanTruongCSDL2 = dem
+End Function
+
+' SUA 29/11: dien tich tu nhan so tren level (2414,2 / 2414.2 / 1.234,5)
+Private Function GanDienTichNhan(ByVal vungs As Collection, ByVal levelName As String) As Long
+    Dim esc As ElementScanCriteria, ee As ElementEnumerator, lv As Level, lvSo As Long
+    Dim x As Double, y As Double, s As String, v As clsVung, g As Double
+    Set lv = DC_TimLevel(levelName)
+    If lv Is Nothing Then Exit Function
+    lvSo = lv.Number
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeText
+    esc.IncludeType msdElementTypeTextNode
+    Set ee = ActiveModelReference.Scan(esc)
+    Do While ee.MoveNext
+        If DC_LevelSo(ee.Current) = lvSo Then
+            If DocText2(ee.Current, x, y, s) Then
+                g = SoDienTich(s)
+                If g > 0 Then
+                    Set v = TimThuaChua(vungs, x, y)
+                    If Not v Is Nothing Then v.Dt = g: GanDienTichNhan = GanDienTichNhan + 1
+                End If
+            End If
+        End If
+    Loop
+End Function
+
+' Chuoi nhan -> so (0 = khong phai so dien tich)
+Private Function SoDienTich(ByVal s As String) As Double
+    Dim i As Long, c As String, t As String
+    s = Trim$(s)
+    If Len(s) = 0 Then Exit Function
+    For i = 1 To Len(s)
+        c = Mid$(s, i, 1)
+        If c Like "#" Or c = "," Or c = "." Then
+            t = t & c
+        ElseIf c <> " " Then
+            Exit Function                      ' co chu -> khong phai dien tich
+        End If
+    Next i
+    If InStr(t, ",") > 0 And InStr(t, ".") > 0 Then t = Replace(t, ".", "")
+    t = Replace(t, ",", ".")
+    SoDienTich = Val(t)
+End Function
+
+' Dien tich tu ranh vung (vong ngoai tru cac dao) - toa do tuong doi de chinh xac
+Private Function GanDienTichTuDong(ByVal vungs As Collection) As Long
+    Dim i As Long, k As Long, v As clsVung, rg() As Double, a As Double
+    On Error Resume Next
+    For i = 1 To vungs.Count
+        Set v = vungs.Item(i)
+        Err.Clear
+        rg = v.ring
+        If Err.Number = 0 Then
+            a = Abs(DTVong(rg))
+            If a > 0 Then
+                For k = 1 To v.Dao.Count
+                    rg = v.Dao.Item(k)
+                    a = a - Abs(DTVong(rg))
+                Next k
+                If a > 0 Then v.Dt = a: GanDienTichTuDong = GanDienTichTuDong + 1
+            End If
+        End If
+        Err.Clear
+    Next i
+End Function
+
+Private Function DTVong(rg() As Double) As Double
+    Dim i As Long, n As Long, s As Double, x0 As Double, y0 As Double, lo As Long
+    lo = LBound(rg, 1): n = UBound(rg, 1)
+    If n - lo < 2 Then Exit Function
+    x0 = rg(lo, 0): y0 = rg(lo, 1)
+    For i = lo To n - 1
+        s = s + (rg(i, 0) - x0) * (rg(i + 1, 1) - y0) - (rg(i + 1, 0) - x0) * (rg(i, 1) - y0)
+    Next i
+    s = s + (rg(n, 0) - x0) * (rg(lo, 1) - y0) - (rg(lo, 0) - x0) * (rg(n, 1) - y0)
+    DTVong = s / 2#
 End Function
 
 Private Function DocText2(ByVal el As Element, ByRef x As Double, _
