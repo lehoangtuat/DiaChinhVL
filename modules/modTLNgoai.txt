@@ -1,0 +1,67 @@
+'============================================================
+' modTLNgoai - trich luc 1 thua do giao dien Python (dgn_giaodien.py) gui sang.
+'   Python ghi C:\DiaChinhVL\CSDL\_TL_NGOAI.txt (dinh dang CSDL: dong V / R / D,
+'   them dong O<tab>KHOA<tab>GIATRI cho tuy chon) roi key-in:
+'   vba run [DiaChinhVL]modTLNgoai.DC_TrichLucNgoai
+'   Khong can Topology/CSDL cua to ban do.
+'============================================================
+Option Explicit
+
+Private Const TL_NGOAI_FILE As String = "C:\DiaChinhVL\CSDL\_TL_NGOAI.txt"
+
+Public Sub DC_TrichLucNgoai()
+    Dim vungs As Collection, v As clsVung
+    Set vungs = MoCSDL(TL_NGOAI_FILE)
+    If vungs.Count = 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c th" & ChrW(7917) & "a g" & ChrW(7917) & "i sang:" & vbCrLf & TL_NGOAI_FILE, "Tr" & ChrW(237) & "ch l" & ChrW(7909) & "c", vbExclamation
+        Exit Sub
+    End If
+    Set v = vungs.Item(1)
+
+    Dim toBD As String, xa As String, huyen As String, tinh As String
+    Dim tyLe As Double, khung As Boolean, mauF As String, iniF As String
+    toBD = TuyChon("TO", v.SoTo)
+    xa = TuyChon("XA", DC_DocCauHinh("XA", ""))
+    huyen = TuyChon("HUYEN", DC_DocCauHinh("HUYEN", ""))
+    tinh = TuyChon("TINH", DC_DocCauHinh("TINH", ""))
+    tyLe = Val(TuyChon("TYLE", "0"))
+    khung = (TuyChon("KHUNG", "1") = "1")
+
+    ' nho lai don vi hanh chinh cho lan sau (dung chung voi form Trich luc)
+    If Len(xa) > 0 Then DC_GhiCauHinh "XA", xa
+    If Len(tinh) > 0 Then DC_GhiCauHinh "TINH", tinh
+    DC_GhiCauHinh "HUYEN", huyen
+
+    ' mau trich luc ban do (loai 0 cua form): MAU_TL + INI_TL0
+    mauF = DC_DocCauHinh("MAU_TL", "C:\DiaChinhVL\MAU\trichluc.dgn")
+    If Len(Dir$(mauF)) = 0 Then mauF = "C:\DiaChinhVL\TrichLucBanDo_mau.txt"
+    iniF = DC_DocCauHinh("INI_TL0", "")
+    If Len(iniF) > 0 Then DC_GhiCauHinh "INI_TL", iniF
+    DC_GhiCauHinh "LOAI_HS", "0"
+
+    ChayTrichLucThua v, mauF, "T", toBD, xa, huyen, tinh, "", 1#, khung, tyLe
+End Sub
+
+' Doc dong "O<tab>KHOA<tab>GIATRI" trong file gui sang
+Private Function TuyChon(ByVal khoa As String, ByVal macDinh As String) As String
+    Dim st As Object, txt As String, dong() As String, i As Long, p() As String
+    TuyChon = macDinh
+    On Error Resume Next
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile TL_NGOAI_FILE
+    If Err.Number <> 0 Then Exit Function
+    txt = st.ReadText(-1)
+    st.Close
+    On Error GoTo 0
+    dong = Split(Replace(txt, vbCr, ""), vbLf)
+    For i = LBound(dong) To UBound(dong)
+        p = Split(dong(i), vbTab)
+        If UBound(p) >= 2 Then
+            If p(0) = "O" And StrComp(p(1), khoa, vbTextCompare) = 0 Then
+                TuyChon = Trim$(p(2))
+                Exit Function
+            End If
+        End If
+    Next i
+End Function
