@@ -77,3 +77,13 @@ modThuaKe
 modKiemVung
 frmKiemVung
 modPhanNhan
+modVeLaiRanh
+modDienBang
+modTLNgoai
+modKK08
+frmKK08
+modKKBieu
+modKKGml
+modVeRanhNgoai
+modVeNhanNgoai
+modSVN
