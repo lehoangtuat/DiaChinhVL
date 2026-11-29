@@ -71,7 +71,11 @@ Public Sub ChayTaoThua(ByVal levelsCSV As String, _
     If gapTol > 0 Then Set segs = VaHoRanh(segs, snap, gapTol)
 
     Dim tia As Long, vungs As Collection
+    ' SUA 09/11: truoc day GhepVung bo moi vung < 1 m2 -> mat thua nho that (vd 673 to 29 = 0,97 m2).
+    '   Nay giu vung >= 0,05 m2; vung nho hon nua coi la manh ranh. (O "Bo vung <" van ap dung sau.)
+    gGhepVungMin = 0.05
     Set vungs = GhepVung(segs, snap, tia)
+    gGhepVungMin = 0#
     If vungs.Count = 0 Then MsgBox "Khong ghep duoc vung nao.", vbExclamation, "Tao thua": Exit Sub
 
     If Len(Trim$(levelTam)) > 0 Then
