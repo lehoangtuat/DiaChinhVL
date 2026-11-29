@@ -1,0 +1,469 @@
+'============================================================
+' modKKGml - XUAT KHOANH DAT SANG GML (TK Online) - SUA 13/11
+'   Tinh khoanh dat nhu frmKK08 (vung thua -> gop lien ke cung ma LD + ma DT,
+'   danh STT ziczac) roi ghi GML 3.2: moi khoanh 1 doi tuong KhoanhDat gom
+'   soThuTu, maLoaiDat, maDoiTuong, dienTich (m2) va hinh dang MultiSurface
+'   (tung vung = 1 Polygon, co lo). Toa do giu nguyen he VN-2000 cua ban ve.
+'   File ra: C:\DiaChinhVL\CSDL\<to>_KhoanhTT08.gml (UTF-8, ky tu Viet ma hoa &#...;)
+'   CHUA co schema chinh thuc cua TK Online: neu TK Online doi dung schema rieng,
+'   gui 1 file GML mau de chinh ten the cho khop.
+'   SUA 13/11 (review3): dung chung bang ma + doc nhan voi modKK08 (khop ban do),
+'   moi khoanh ghi RANH DA HOP (khong con nhieu polygon chung canh), vong ngoai
+'   nguoc kim dong ho, vong lo cung chieu; STT bat dau tu KK8_STT0.
+'============================================================
+Option Explicit
+
+Private gPar() As Long
+
+Public Sub KKG_Menu()
+    Dim tom As String, n As Long
+    n = KKG_Xuat(DC_DocCauHinh("KK8_RANH", "10,23,31,32"), DC_DocCauHinh("KK8_LDN", "2"), _
+                 DC_DocCauHinh("KK8_DTN", ""), Val(Replace(DC_DocCauHinh("KK8_SNAP", "0.001"), ",", ".")), _
+                 (DC_DocCauHinh("KK8_GIAO", "1") = "1"), (DC_DocCauHinh("KK8_GOP", "1") = "1"), _
+                 Val(Replace(DC_DocCauHinh("KK8_BANG", "0"), ",", ".")), _
+                 DC_DocCauHinh("KK8_SRS", "VN-2000 / TM-3"), CLng(Val(DC_DocCauHinh("KK8_STT0", "1"))), tom)
+    DC_ThongBao tom, "Xu" & ChrW(7845) & "t GML khoanh " & ChrW(273) & ChrW(7845) & "t", IIf(n > 0, vbInformation, vbExclamation)
+End Sub
+
+Public Function KKG_Xuat(ByVal ranhCSV As String, ByVal lvLDNguon As String, ByVal lvDTNguon As String, _
+                         ByVal snap As Double, ByVal chiaGiao As Boolean, ByVal gop As Boolean, _
+                         ByVal bang As Double, ByVal srs As String, ByVal stt0 As Long, ByRef tomTat As String) As Long
+    If snap <= 0 Then snap = 0.001
+    If stt0 < 1 Then stt0 = 1
+    chiaGiao = True
+
+    ' --- 1. vung thua (nhu KK08_Chay)
+    Dim segs As Collection, vungs As Collection, tia As Long
+    Dim minX As Double, minY As Double, maxX As Double, maxY As Double
+    ShowStatus "Xuat GML: doc ranh ..."
+    Set segs = LayDoanNhieuLevel(ranhCSV, snap, minX, minY, maxX, maxY)
+    If segs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If segs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh l" & ChrW(7899) & "p " & ranhCSV: Exit Function
+    If chiaGiao Then Set segs = NoiDoanGiao(segs, snap)
+    ShowStatus "Xuat GML: ghep vung ..."
+    gGhepVungMin = 0.05
+    Set vungs = GhepVung(segs, snap, tia)
+    gGhepVungMin = 0#
+    If vungs Is Nothing Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    If vungs.Count = 0 Then tomTat = "Kh" & ChrW(244) & "ng gh" & ChrW(233) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c v" & ChrW(249) & "ng th" & ChrW(7917) & "a.": Exit Function
+    Dim nV As Long, i As Long, j As Long, k As Long, rg() As Double
+    nV = vungs.Count
+    Dim bx1() As Double, by1() As Double, bx2() As Double, by2() As Double
+    ReDim bx1(1 To nV): ReDim by1(1 To nV): ReDim bx2(1 To nV): ReDim by2(1 To nV)
+    For i = 1 To nV
+        rg = vungs.Item(i).ring
+        BaoRing rg, bx1(i), by1(i), bx2(i), by2(i)
+    Next i
+
+    ' --- 2. ma loai dat / doi tuong (nhu KK08)
+    ShowStatus "Xuat GML: doc nhan loai dat ..."
+    Dim bg As Object
+    Set bg = KK_Bang()
+    Dim maLD() As String, maDT() As String, nLD() As Long, nGop As Long
+    ReDim maLD(1 To nV): ReDim maDT(1 To nV): ReDim nLD(1 To nV)
+    Dim lvA As Level, lvB As Level, nA As Long, nB As Long
+    Set lvA = DC_TimLevel(lvLDNguon): If lvA Is Nothing Then nA = -99 Else nA = lvA.Number
+    Set lvB = DC_TimLevel(lvDTNguon): If lvB Is Nothing Then nB = -99 Else nB = lvB.Number
+    KK_DocMaVung vungs, bx1, by1, bx2, by2, nA, nB, bg, maLD, maDT, nLD, nGop
+    Dim nThieu As Long
+    For i = 1 To nV
+        If Len(maLD(i)) = 0 Then
+            nThieu = nThieu + 1
+        ElseIf Len(maDT(i)) = 0 Then
+            If bg.Exists("DT:" & maLD(i)) Then
+                maDT(i) = bg("DT:" & maLD(i))
+            ElseIf bg.Exists("DT:*") Then
+                maDT(i) = bg("DT:*")
+            Else
+                maDT(i) = "CNV"
+            End If
+        End If
+    Next i
+
+    ' --- 3. gop thua -> khoanh (canh chung, cung ma)
+    ShowStatus "Xuat GML: gop khoanh ..."
+    Dim canh As Object, kk As Variant, vC As Variant, ds() As String, a As Long, b As Long
+    Set canh = CreateObject("Scripting.Dictionary")
+    For i = 1 To nV
+        rg = vungs.Item(i).ring
+        KKG_ThemCanh canh, rg, i
+        For k = 1 To vungs.Item(i).Dao.Count
+            rg = vungs.Item(i).Dao.Item(k)
+            KKG_ThemCanh canh, rg, i
+        Next k
+        If i Mod 300 = 0 Then DoEvents
+    Next i
+    ReDim gPar(1 To nV)
+    For i = 1 To nV
+        gPar(i) = i
+    Next i
+    If gop Then
+        For Each kk In canh.Keys
+            vC = canh(kk)
+            ds = Split(vC(2), ",")
+            If UBound(ds) >= 1 Then
+                a = CLng(ds(0)): b = CLng(ds(1))
+                If a <> b And Len(maLD(a)) > 0 Then
+                    If maLD(a) = maLD(b) And maDT(a) = maDT(b) Then KKG_Hop a, b
+                End If
+            End If
+        Next kk
+    End If
+
+    ' --- 4. thong tin khoanh + STT ziczac (nhu KK08)
+    Dim goc() As Long, dtK() As Double, nK As Long, r As Long
+    ReDim goc(1 To nV): ReDim dtK(1 To nV)
+    For i = 1 To nV
+        r = KKG_Goc(i)
+        dtK(r) = dtK(r) + vungs.Item(i).Dt
+        If goc(r) = 0 Then
+            goc(r) = i
+        ElseIf vungs.Item(i).Dt > vungs.Item(goc(r)).Dt Then
+            goc(r) = i
+        End If
+    Next i
+    Dim kR() As Long, kX() As Double, kY() As Double
+    ReDim kR(1 To nV): ReDim kX(1 To nV): ReDim kY(1 To nV)
+    For i = 1 To nV
+        If KKG_Goc(i) = i Then
+            nK = nK + 1
+            kR(nK) = i: kX(nK) = vungs.Item(goc(i)).cx: kY(nK) = vungs.Item(goc(i)).cy
+        End If
+    Next i
+    Dim H As Double, ymax As Double, xs() As Double, hang() As Long, ord() As Long
+    If bang <= 0 Then
+        Dim tb As Double
+        For k = 1 To nK
+            tb = tb + dtK(kR(k))
+        Next k
+        tb = tb / nK
+        H = 2# * Sqr(tb)
+        If H < 20# Then H = 20#
+    Else
+        H = bang
+    End If
+    ymax = -1E+30
+    For k = 1 To nK
+        If kY(k) > ymax Then ymax = kY(k)
+    Next k
+    ReDim xs(1 To nK): ReDim hang(1 To nK): ReDim ord(1 To nK)
+    For k = 1 To nK
+        hang(k) = Int((ymax - kY(k)) / H)
+        If hang(k) Mod 2 = 0 Then xs(k) = kX(k) Else xs(k) = -kX(k)
+        ord(k) = k
+    Next k
+    KKG_SapXep ord, hang, xs, nK
+
+    ' --- 5. ghi GML
+    ShowStatus "Xuat GML: ghi file ..."
+    Dim ten As String, pFile As String, f As Integer, stt As Long, nPoly As Long
+    On Error Resume Next
+    ten = ActiveDesignFile.Name
+    On Error GoTo 0
+    i = InStrRev(ten, "."): If i > 0 Then ten = Left$(ten, i - 1)
+    pFile = "C:\DiaChinhVL\CSDL\" & ten & "_KhoanhTT08.gml"
+    On Error Resume Next
+    If Len(Dir$("C:\DiaChinhVL\CSDL", vbDirectory)) = 0 Then MkDir "C:\DiaChinhVL\CSDL"
+    Err.Clear
+    f = FreeFile
+    Open pFile For Output As #f
+    If Err.Number <> 0 Then tomTat = "Kh" & ChrW(244) & "ng ghi " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file " & pFile & ": " & Err.Description: Err.Clear: Exit Function
+    On Error GoTo 0
+    Print #f, "<?xml version=""1.0"" encoding=""UTF-8""?>"
+    Print #f, "<gml:FeatureCollection gml:id=""BanDoKiemKe"" xmlns:gml=""http://www.opengis.net/gml/3.2"" xmlns:kk=""http://diachinhvl.github.io/kiemke"">"
+    Print #f, "  <gml:name>" & KKG_Xml("Ban do kiem ke dat dai TT 08/2024 - to " & ten) & "</gml:name>"
+    Dim idx As Long, v As clsVung, nD As Long, memb() As Collection, vong As Collection, nLoiVong As Long
+    Dim e As Long, iL As Long, rgH() As Double, ngoai As Collection, lo As Collection, gan() As Long, hx As Double, hy As Double
+    ReDim memb(1 To nV)
+    For i = 1 To nV
+        r = KKG_Goc(i)
+        If memb(r) Is Nothing Then Set memb(r) = New Collection
+        memb(r).Add i
+    Next i
+    For k = 1 To nK
+        idx = ord(k)
+        r = kR(idx)
+        stt = stt0 + k - 1
+        Print #f, "  <gml:featureMember>"
+        Print #f, "    <kk:KhoanhDat gml:id=""KD_" & stt & """>"
+        Print #f, "      <kk:soThuTu>" & stt & "</kk:soThuTu>"
+        Print #f, "      <kk:maLoaiDat>" & KKG_Xml(IIf(Len(maLD(goc(r))) > 0, maLD(goc(r)), "?")) & "</kk:maLoaiDat>"
+        Print #f, "      <kk:maDoiTuong>" & KKG_Xml(IIf(Len(maDT(goc(r))) > 0, maDT(goc(r)), "?")) & "</kk:maDoiTuong>"
+        Print #f, "      <kk:dienTich>" & KKG_So(dtK(r), 1) & "</kk:dienTich>"
+        Print #f, "      <kk:hinhDang>"
+        Print #f, "        <gml:MultiSurface gml:id=""MS_" & stt & """ srsName=""" & KKG_Xml(srs) & """>"
+        nPoly = 0
+        ' ranh da hop cua khoanh: vong ngoai (S>0) + vong lo (S<0)
+        Set vong = KKG_VongKhoanh(vungs, memb(r), canh, r)
+        Set ngoai = New Collection: Set lo = New Collection
+        For e = 1 To vong.Count
+            rg = vong.Item(e)
+            If KKG_DienTichCoDau(rg) > 0 Then ngoai.Add rg Else lo.Add rg
+        Next e
+        If ngoai.Count > 0 Then
+            ' gan moi lo vao vong ngoai chua no (diem giua canh dau cua lo)
+            ReDim gan(1 To lo.Count + 1)
+            For iL = 1 To lo.Count
+                rgH = lo.Item(iL)
+                hx = (rgH(0, 0) + rgH(1, 0)) / 2#: hy = (rgH(0, 1) + rgH(1, 1)) / 2#
+                gan(iL) = 1
+                For e = 1 To ngoai.Count
+                    rg = ngoai.Item(e)
+                    If DiemTrongPolygon(rg, hx, hy) Then gan(iL) = e: Exit For
+                Next e
+            Next iL
+            For e = 1 To ngoai.Count
+                nPoly = nPoly + 1
+                rg = ngoai.Item(e)
+                Print #f, "          <gml:surfaceMember>"
+                Print #f, "            <gml:Polygon gml:id=""P_" & stt & "_" & nPoly & """>"
+                Print #f, "              <gml:exterior><gml:LinearRing><gml:posList srsDimension=""2"">" & KKG_PosList(rg) & "</gml:posList></gml:LinearRing></gml:exterior>"
+                For iL = 1 To lo.Count
+                    If gan(iL) = e Then
+                        rgH = lo.Item(iL)
+                        Print #f, "              <gml:interior><gml:LinearRing><gml:posList srsDimension=""2"">" & KKG_PosList(rgH) & "</gml:posList></gml:LinearRing></gml:interior>"
+                    End If
+                Next iL
+                Print #f, "            </gml:Polygon>"
+                Print #f, "          </gml:surfaceMember>"
+            Next e
+        Else
+            ' khong ghep duoc ranh hop -> ghi tung vung nhu cu
+            nLoiVong = nLoiVong + 1
+            For e = 1 To memb(r).Count
+                nPoly = nPoly + 1
+                Set v = vungs.Item(memb(r).Item(e))
+                Print #f, "          <gml:surfaceMember>"
+                Print #f, "            <gml:Polygon gml:id=""P_" & stt & "_" & nPoly & """>"
+                rg = v.ring
+                Print #f, "              <gml:exterior><gml:LinearRing><gml:posList srsDimension=""2"">" & KKG_PosList(rg) & "</gml:posList></gml:LinearRing></gml:exterior>"
+                For nD = 1 To v.Dao.Count
+                    rg = v.Dao.Item(nD)
+                    Print #f, "              <gml:interior><gml:LinearRing><gml:posList srsDimension=""2"">" & KKG_PosList(rg) & "</gml:posList></gml:LinearRing></gml:interior>"
+                Next nD
+                Print #f, "            </gml:Polygon>"
+                Print #f, "          </gml:surfaceMember>"
+            Next e
+        End If
+        Print #f, "        </gml:MultiSurface>"
+        Print #f, "      </kk:hinhDang>"
+        Print #f, "    </kk:KhoanhDat>"
+        Print #f, "  </gml:featureMember>"
+        If k Mod 100 = 0 Then DoEvents
+    Next k
+    Print #f, "</gml:FeatureCollection>"
+    Close #f
+    ShowStatus ""
+    tomTat = ChrW(272) & ChrW(227) & " xu" & ChrW(7845) & "t " & nK & " khoanh " & ChrW(273) & ChrW(7845) & "t sang GML:" & vbCrLf & pFile & vbCrLf & _
+             "T" & ChrW(7885) & "a " & ChrW(273) & ChrW(7897) & " gi" & ChrW(7919) & " nguy" & ChrW(234) & "n h" & ChrW(7879) & " VN-2000 c" & ChrW(7911) & "a b" & ChrW(7843) & "n v" & ChrW(7869) & " (srsName: " & srs & ")."
+    tomTat = tomTat & vbCrLf & "STT khoanh: " & stt0 & " .. " & (stt0 + nK - 1) & "."
+    If nLoiVong > 0 Then tomTat = tomTat & vbCrLf & nLoiVong & " khoanh kh" & ChrW(244) & "ng h" & ChrW(7907) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c ranh - ghi t" & ChrW(7915) & "ng th" & ChrW(7917) & "a."
+    If nGop > 0 Then tomTat = tomTat & vbCrLf & nGop & " nh" & ChrW(227) & "n g" & ChrW(7897) & "p ch" & ChrW(432) & "a t" & ChrW(225) & "ch b" & ChrW(7883) & " b" & ChrW(7887) & " qua (ch" & ChrW(7841) & "y Ph" & ChrW(226) & "n nh" & ChrW(227) & "n theo th" & ChrW(7917) & "a tr" & ChrW(432) & ChrW(7899) & "c)."
+    If nThieu > 0 Then tomTat = tomTat & vbCrLf & nThieu & " v" & ChrW(249) & "ng thi" & ChrW(7871) & "u m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t (ghi d" & ChrW(7845) & "u ?)."
+    tomTat = tomTat & vbCrLf & "N" & ChrW(7871) & "u TK Online " & ChrW(273) & ChrW(242) & "i " & ChrW(273) & ChrW(250) & "ng schema ri" & ChrW(234) & "ng, g" & ChrW(7917) & "i 1 file GML m" & ChrW(7851) & "u " & ChrW(273) & ChrW(7875) & " ch" & ChrW(7881) & "nh t" & ChrW(234) & "n th" & ChrW(7867) & " cho kh" & ChrW(7899) & "p."
+    KKG_Xuat = nK
+End Function
+
+' ---------------- tro giup ----------------
+' chuoi -> XML an toan, ky tu ngoai ASCII ma hoa &#n;
+Private Function KKG_Xml(ByVal t As String) As String
+    Dim i As Long, ch As String, cd As Long, r As String
+    For i = 1 To Len(t)
+        ch = Mid$(t, i, 1)
+        cd = AscW(ch) And &HFFFF&
+        If ch = "&" Then
+            r = r & "&amp;"
+        ElseIf ch = "<" Then
+            r = r & "&lt;"
+        ElseIf ch = ">" Then
+            r = r & "&gt;"
+        ElseIf ch = """" Then
+            r = r & "&quot;"
+        ElseIf cd > 126 Then
+            r = r & "&#" & cd & ";"
+        Else
+            r = r & ch
+        End If
+    Next i
+    KKG_Xml = r
+End Function
+
+' so thuc -> chuoi dau cham (khong phu thuoc locale), lam tron soLe chu so
+Private Function KKG_So(ByVal v As Double, ByVal soLe As Long) As String
+    Dim m As Double
+    m = 1
+    Dim i As Long
+    For i = 1 To soLe
+        m = m * 10
+    Next i
+    KKG_So = Trim$(Str$(Int(v * m + 0.5) / m))
+End Function
+
+' ring -> "x y x y ..." (tu dong khep kin)
+Private Function KKG_PosList(rg() As Double) As String
+    Dim i As Long, n As Long, r As String
+    n = UBound(rg, 1)
+    For i = 0 To n
+        r = r & KKG_So(rg(i, 0), 3) & " " & KKG_So(rg(i, 1), 3)
+        If i < n Then r = r & " "
+    Next i
+    If rg(n, 0) <> rg(0, 0) Or rg(n, 1) <> rg(0, 1) Then
+        r = r & " " & KKG_So(rg(0, 0), 3) & " " & KKG_So(rg(0, 1), 3)
+    End If
+    KKG_PosList = r
+End Function
+
+
+
+
+
+Private Function KKG_Khoa(ByVal x As Double, ByVal y As Double) As String
+    KKG_Khoa = Format$(x, "0.000") & ";" & Format$(y, "0.000")
+End Function
+
+Private Sub KKG_ThemCanh(ByVal canh As Object, rg() As Double, ByVal iv As Long)
+    Dim n As Long, i As Long, p As String, q As String, key As String, v As Variant
+    n = UBound(rg, 1)
+    For i = 0 To n
+        p = KKG_Khoa(rg(i, 0), rg(i, 1))
+        If i < n Then
+            q = KKG_Khoa(rg(i + 1, 0), rg(i + 1, 1))
+        Else
+            q = KKG_Khoa(rg(0, 0), rg(0, 1))
+        End If
+        If p <> q Then
+            If p < q Then key = p & "|" & q Else key = q & "|" & p
+            If canh.Exists(key) Then
+                v = canh(key)
+                v(2) = v(2) & "," & iv
+                canh(key) = v
+            Else
+                canh.Add key, Array(p, q, CStr(iv))
+            End If
+        End If
+    Next i
+End Sub
+
+Private Function KKG_Goc(ByVal i As Long) As Long
+    Do While gPar(i) <> i
+        gPar(i) = gPar(gPar(i))
+        i = gPar(i)
+    Loop
+    KKG_Goc = i
+End Function
+
+Private Sub KKG_Hop(ByVal a As Long, ByVal b As Long)
+    a = KKG_Goc(a): b = KKG_Goc(b)
+    If a <> b Then gPar(b) = a
+End Sub
+
+Private Sub KKG_SapXep(ord() As Long, hang() As Long, xs() As Double, ByVal n As Long)
+    Dim gap As Long, i As Long, j As Long, t As Long
+    gap = n \ 2
+    Do While gap > 0
+        For i = gap + 1 To n
+            t = ord(i): j = i
+            Do While j > gap
+                If hang(ord(j - gap)) > hang(t) Or (hang(ord(j - gap)) = hang(t) And xs(ord(j - gap)) > xs(t)) Then
+                    ord(j) = ord(j - gap): j = j - gap
+                Else
+                    Exit Do
+                End If
+            Loop
+            ord(j) = t
+        Next i
+        gap = gap \ 2
+    Loop
+End Sub
+
+' ---------------- ranh da hop cua 1 khoanh ----------------
+Private Function KKG_DienTichCoDau(rg() As Double) As Double
+    Dim i As Long, n As Long, a As Double, x0 As Double, y0 As Double
+    n = UBound(rg, 1)
+    x0 = rg(0, 0): y0 = rg(0, 1)
+    For i = 0 To n - 1
+        a = a + (rg(i, 0) - x0) * (rg(i + 1, 1) - y0) - (rg(i + 1, 0) - x0) * (rg(i, 1) - y0)
+    Next i
+    KKG_DienTichCoDau = a / 2#
+End Function
+
+' Canh co huong cua khoanh r (khoanh nam ben TRAI canh): vong ngoai cua vung di nguoc
+' kim dong ho, vong dao cua vung di cung chieu. Bo canh ma 2 ben deu thuoc khoanh r.
+Private Sub KKG_ThemCanhHuong(rg() As Double, ByVal ccw As Boolean, ByVal r As Long, _
+                              ByVal canh As Object, ByVal ra As Object)
+    Dim n As Long, i As Long, p As String, q As String, t As String, key As String
+    Dim ds() As String, m As Long, cnt As Long, dao As Boolean
+    n = UBound(rg, 1)
+    dao = ((KKG_DienTichCoDau(rg) > 0) <> ccw)
+    For i = 0 To n
+        p = KKG_Khoa(rg(i, 0), rg(i, 1))
+        If i < n Then q = KKG_Khoa(rg(i + 1, 0), rg(i + 1, 1)) Else q = KKG_Khoa(rg(0, 0), rg(0, 1))
+        If p <> q Then
+            If p < q Then key = p & "|" & q Else key = q & "|" & p
+            cnt = 0
+            If canh.Exists(key) Then
+                ds = Split(canh(key)(2), ",")
+                For m = 0 To UBound(ds)
+                    If KKG_Goc(CLng(ds(m))) = r Then cnt = cnt + 1
+                Next m
+            Else
+                cnt = 1
+            End If
+            If cnt = 1 Then
+                If dao Then t = p: p = q: q = t
+                If Not ra.Exists(p) Then ra.Add p, New Collection
+                ra(p).Add q
+            End If
+        End If
+    Next i
+End Sub
+
+' Tra ve Collection cac vong (mang (0..m,0..1), diem cuoi = diem dau)
+Private Function KKG_VongKhoanh(ByVal vungs As Collection, ByVal memb As Collection, _
+                                ByVal canh As Object, ByVal r As Long) As Collection
+    Dim kq As New Collection, ra As Object, i As Long, k As Long, v As clsVung, rg() As Double
+    Dim dsKhoa As Variant, st As String, cur As String, nxt As String, ds As Collection, m As Long, w As Long, pp As Long
+    Set KKG_VongKhoanh = kq
+    On Error GoTo Loi
+    Set ra = CreateObject("Scripting.Dictionary")
+    For i = 1 To memb.Count
+        Set v = vungs.Item(memb.Item(i))
+        rg = v.ring
+        KKG_ThemCanhHuong rg, True, r, canh, ra
+        For k = 1 To v.Dao.Count
+            rg = v.Dao.Item(k)
+            KKG_ThemCanhHuong rg, False, r, canh, ra
+        Next k
+    Next i
+    dsKhoa = ra.Keys
+    For k = 0 To UBound(dsKhoa)
+        st = dsKhoa(k)
+        Do While ra(st).Count > 0
+            Set ds = New Collection
+            ds.Add st
+            cur = st
+            Do
+                If Not ra.Exists(cur) Then Exit Do
+                If ra(cur).Count = 0 Then Exit Do
+                nxt = ra(cur).Item(1)
+                ra(cur).Remove 1
+                ds.Add nxt
+                cur = nxt
+                If ds.Count > 200000 Then Exit Do
+            Loop Until cur = st
+            If cur = st And ds.Count >= 4 Then
+                m = ds.Count - 1
+                ReDim rg(0 To m, 0 To 1)
+                For w = 1 To ds.Count
+                    pp = InStr(ds.Item(w), ";")
+                    rg(w - 1, 0) = Val(Replace(Left$(ds.Item(w), pp - 1), ",", "."))
+                    rg(w - 1, 1) = Val(Replace(Mid$(ds.Item(w), pp + 1), ",", "."))
+                Next w
+                kq.Add rg
+            End If
+        Loop
+    Next k
+    Exit Function
+Loi:
+    Set KKG_VongKhoanh = New Collection
+End Function
