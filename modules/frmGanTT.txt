@@ -10,12 +10,12 @@ Private Sub UserForm_Initialize()
     Me.Caption = "Gan thong tin tu nhan (tu CSDL)"
     Me.Font.Name = "Arial"
     Me.Font.size = 8
-    Me.Width = 380
-    Me.Height = 372
+    Me.Width = 300
+    Me.Height = 396
 
     Dim x As Single: x = 12
     AddLabel "lblPath", ChrW(272) & ChrW(432) & ChrW(7901) & "ng d" & ChrW(7851) & "n file CSDL:", x, 8, 200
-    AddText "txtPath", "", x, 24, 340
+    AddText "txtPath", "", x, 24, 270
 
     AddLabel "lblH", "Level ch" & ChrW(7913) & "a t" & ChrW(7915) & "ng th" & ChrW(244) & "ng tin:", x, 52, 250
     AddPair "S" & ChrW(7889) & " hi" & ChrW(7879) & "u th" & ChrW(7917) & "a:", "txtLvSo", "", x, 72
@@ -23,35 +23,42 @@ Private Sub UserForm_Initialize()
     AddPair "Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t:", "txtLvLoai", "", x, 120
     AddPair "T" & ChrW(234) & "n ch" & ChrW(7911) & ":", "txtLvChu", "", x, 144
     AddPair ChrW(272) & ChrW(7883) & "a ch" & ChrW(7881) & ":", "txtLvDC", "", x, 168
+    ' SUA 29/11: gan dien tich - de trong = dien tich tu dong tinh tu ranh tren ban do
+    AddPair "Di" & ChrW(7879) & "n t" & ChrW(237) & "ch:", "txtLvDT", "", x, 192
+    Dim gd As Object
+    Set gd = Me.Controls.Add("Forms.Label.1", "lblGhiChuDT", True)
+    gd.Caption = "(tr" & ChrW(7889) & "ng = t" & ChrW(7921) & " t" & ChrW(237) & "nh)"
+    gd.Left = x + 219: gd.Top = 194: gd.Width = 60: gd.Height = 12
+    gd.Font.Name = "Arial": gd.Font.size = 7: gd.ForeColor = RGB(128, 128, 128)
 
     Dim c As Object
     Set c = Me.Controls.Add("Forms.CheckBox.1", "chkVe", True)
-    c.Caption = "V" & ChrW(7869) & " nh" & ChrW(227) & "n l" & ChrW(234) & "n b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " sau khi g" & ChrW(225) & "n"
-    c.Left = x: c.Top = 196: c.Width = 300: c.Height = 16: c.Value = False   ' mac dinh KHONG ve nhan
+    c.Caption = "V" & ChrW(7869) & " nh" & ChrW(227) & "n sau khi g" & ChrW(225) & "n"
+    c.Left = x: c.Top = 220: c.Width = 260: c.Height = 16: c.Value = False   ' mac dinh KHONG ve nhan
     ' SUA 25/10: ghi chu mo duoi o ve nhan
     Dim gc As Object
     Set gc = Me.Controls.Add("Forms.Label.1", "lblGhiChuNhan", True)
-    gc.Caption = "V" & ChrW(7869) & " nh" & ChrW(227) & "n th" & ChrW(7917) & "a theo Th" & ChrW(244) & "ng t" & ChrW(432) & " 26: lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t, s" & ChrW(7889) & " th" & ChrW(7917) & "a / di" & ChrW(7879) & "n t" & ChrW(237) & "ch th" & ChrW(224) & "nh 1 kh" & ChrW(7889) & "i (m" & ChrW(7863) & "c " & ChrW(273) & ChrW(7883) & "nh l" & ChrW(7899) & "p 13)"
-    gc.Left = x + 16: gc.Top = 213: gc.Width = 340: gc.Height = 12
+    gc.Caption = "Nh" & ChrW(227) & "n TT26: lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t, s" & ChrW(7889) & " th" & ChrW(7917) & "a / DT (1 kh" & ChrW(7889) & "i)"
+    gc.Left = x + 16: gc.Top = 237: gc.Width = 260: gc.Height = 12
     gc.Font.Name = "Arial": gc.Font.size = 7: gc.ForeColor = RGB(128, 128, 128)
     c.Font.Name = "Arial": c.Font.size = 8
     Dim c2 As Object
     Set c2 = Me.Controls.Add("Forms.CheckBox.1", "chkXoaCu", True)
-    c2.Caption = "X" & ChrW(243) & "a gi" & ChrW(225) & " tr" & ChrW(7883) & " c" & ChrW(361) & " c" & ChrW(7911) & "a c" & ChrW(225) & "c tr" & ChrW(432) & ChrW(7901) & "ng c" & ChrW(243) & " nh" & ChrW(7853) & "p level (th" & ChrW(7917) & "a kh" & ChrW(244) & "ng c" & ChrW(243) & " nh" & ChrW(227) & "n " & ChrW(273) & ChrW(7875) & " tr" & ChrW(7889) & "ng)"
-    c2.Left = x: c2.Top = 280: c2.Width = 350: c2.Height = 16: c2.Value = False
+    c2.Caption = "X" & ChrW(243) & "a gi" & ChrW(225) & " tr" & ChrW(7883) & " c" & ChrW(361) & " (th" & ChrW(7917) & "a kh" & ChrW(244) & "ng c" & ChrW(243) & " nh" & ChrW(227) & "n " & ChrW(273) & ChrW(7875) & " tr" & ChrW(7889) & "ng)"
+    c2.Left = x: c2.Top = 304: c2.Width = 270: c2.Height = 16: c2.Value = False
     c2.Font.Name = "Arial": c2.Font.size = 8
-    AddPair "L" & ChrW(7899) & "p nh" & ChrW(227) & "n:", "txtLvNhan", "13", x, 230
-    AddPair "C" & ChrW(7905) & " ch" & ChrW(7919) & " nh" & ChrW(227) & "n:", "txtCao", "1", x, 254
+    AddPair "L" & ChrW(7899) & "p nh" & ChrW(227) & "n:", "txtLvNhan", "13", x, 254
+    AddPair "C" & ChrW(7905) & " ch" & ChrW(7919) & " nh" & ChrW(227) & "n:", "txtCao", "1", x, 278
 
     ' Tu dien CSDL theo ten file .dgn dang mo (dc01.dgn -> dc01.txt)
     Me.Controls("txtPath").Text = CsdlMacDinh()
 
     Dim b1 As Object, b2 As Object
     Set b1 = Me.Controls.Add("Forms.CommandButton.1", "cmdOK", True)
-    b1.Caption = "Ch" & ChrW(7845) & "p nh" & ChrW(7853) & "n": b1.Left = 170: b1.Top = 306: b1.Width = 95: b1.Height = 26
+    b1.Caption = "Ch" & ChrW(7845) & "p nh" & ChrW(7853) & "n": b1.Left = 100: b1.Top = 330: b1.Width = 90: b1.Height = 26
     b1.Font.Name = "Arial": b1.Font.size = 8
     Set b2 = Me.Controls.Add("Forms.CommandButton.1", "cmdDong", True)
-    b2.Caption = ChrW(272) & ChrW(243) & "ng": b2.Left = 275: b2.Top = 306: b2.Width = 80: b2.Height = 26
+    b2.Caption = ChrW(272) & ChrW(243) & "ng": b2.Left = 198: b2.Top = 330: b2.Width = 84: b2.Height = 26
     b2.Font.Name = "Arial": b2.Font.size = 8
     Dim h1 As clsNutTL, h2 As clsNutTL
     Set h1 = New clsNutTL: Set h1.btn = b1: Set h1.Form = Me: h1.ma = "OK": mNut.Add h1
@@ -86,9 +93,12 @@ End Sub
 Public Sub XuLyNut(ByVal ma As String)
     If ma = "DONG" Then Unload Me: Exit Sub
     Dim i As Long, coLv As Boolean, nm As Variant
-    For Each nm In Array("txtLvSo", "txtLvTo", "txtLvLoai", "txtLvChu", "txtLvDC")
+    For Each nm In Array("txtLvSo", "txtLvTo", "txtLvLoai", "txtLvChu", "txtLvDC", "txtLvDT")
         If Len(Trim$(Me.Controls(nm).Text)) > 0 Then coLv = True
     Next nm
+    If Not coLv Then
+        If DC_ThongBao("Ch" & ChrW(432) & "a nh" & ChrW(7853) & "p level n" & ChrW(224) & "o. Ch" & ChrW(7881) & " c" & ChrW(7853) & "p nh" & ChrW(7853) & "t di" & ChrW(7879) & "n t" & ChrW(237) & "ch t" & ChrW(7921) & " " & ChrW(273) & ChrW(7897) & "ng t" & ChrW(7915) & " ranh?", "G" & ChrW(225) & "n th" & ChrW(244) & "ng tin", vbYesNo + vbQuestion) = vbYes Then coLv = True
+    End If
     If Not coLv Then
         DC_ThongBao "Ch" & ChrW(432) & "a nh" & ChrW(7853) & "p level n" & ChrW(224) & "o (s" & ChrW(7889) & " hi" & ChrW(7879) & "u th" & ChrW(7917) & "a / t" & ChrW(7901) & " / lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t / t" & ChrW(234) & "n ch" & ChrW(7911) & " / " & ChrW(273) & ChrW(7883) & "a ch" & ChrW(7881) & ").", "G" & ChrW(225) & "n th" & ChrW(244) & "ng tin", vbExclamation
         Exit Sub
@@ -99,7 +109,7 @@ Public Sub XuLyNut(ByVal ma As String)
               Me.Controls("txtLvTo").Text, Me.Controls("txtLvLoai").Text, _
               Me.Controls("txtLvChu").Text, Me.Controls("txtLvDC").Text, _
               Me.Controls("txtLvNhan").Text, Val(Me.Controls("txtCao").Text), _
-              Me.Controls("chkVe").Value, Me.Controls("chkXoaCu").Value
+              Me.Controls("chkVe").Value, Me.Controls("chkXoaCu").Value, Me.Controls("txtLvDT").Text
     Me.Show vbModeless
     Exit Sub
 Loi:
