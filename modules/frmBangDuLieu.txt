@@ -3,6 +3,7 @@
 '   Hien 1 bang ngay trong MicroStation thay vi xuat Excel.
 '   Nap tu CSDL (.txt) mac dinh theo ten file DGN dang mo.
 '   Yeu cau: Class Module "clsNutTL", modCSDL.MoCSDL, modTaoThua.CsdlMacDinh.
+'   SUA 15/12: nut Nap POL -> modFamisPol.
 '   Tieng Viet ma hoa ChrW() -> dan kieu gi cung khong ra "?".
 '============================================================
 Option Explicit
@@ -26,11 +27,17 @@ Private Sub UserForm_Initialize()
 
     ' Hang tren: file CSDL + nut
     AddLabel "lblFile", "File CSDL:", 8, 9, 50
-    AddText "txtPath", "", 56, 6, 188
+    AddText "txtPath", "", 56, 6, 146      ' SUA 15/12: hep lai cho nut Nap POL
 
-    ThemNut "NAP", "N" & ChrW(7841) & "p l" & ChrW(7841) & "i", 248, 5, 54, 20
-    ThemNut "EXCEL", "Xu" & ChrW(7845) & "t Excel", 306, 5, 58, 20
-    ThemNut "NAPEXCEL", "N" & ChrW(7841) & "p Excel", 368, 5, 58, 20
+    ThemNut "NAP", "N" & ChrW(7841) & "p l" & ChrW(7841) & "i", 206, 5, 50, 20
+    ThemNut "EXCEL", "Xu" & ChrW(7845) & "t Excel", 258, 5, 56, 20
+    ThemNut "NAPEXCEL", "N" & ChrW(7841) & "p Excel", 316, 5, 56, 20
+    ' SUA 15/12: doc file .POL cua FAMIS (MicroStation V7) vao CSDL (modFamisPol)
+    ThemNut "NAPPOL", "N" & ChrW(7841) & "p POL", 374, 5, 52, 20
+
+    On Error Resume Next
+    Me.Controls("btnNAPPOL").ControlTipText = ChrW(272) & ChrW(7885) & "c file .POL c" & ChrW(7911) & "a FAMIS (MicroStation V7) v" & ChrW(224) & "o CSDL " & ChrW(273) & "ang m" & ChrW(7903) & ". S" & ChrW(7889) & " t" & ChrW(7901) & " l" & ChrW(7845) & "y t" & ChrW(7915) & " s" & ChrW(7889) & " cu" & ChrW(7889) & "i t" & ChrW(234) & "n file (dc10.pol = t" & ChrW(7901) & " 10)."
+    On Error GoTo 0
 
     ' Hang tieu de cot (label rieng, canh voi ColumnWidths cua ListBox)
     Dim y As Single: y = 32
@@ -177,6 +184,7 @@ Public Sub XuLyNut(ByVal ma As String)
         Case "NAP":      NapBang
         Case "EXCEL":    XuatExcel
         Case "NAPEXCEL": NapExcel
+        Case "NAPPOL":   NapPol           ' SUA 15/12
         Case "GHI":      GhiDong
         Case "DONG":     TatDanhDau: Unload Me
         Case "SX0", "SX1", "SX2", "SX3", "SX4", "SX5", "SX6": SapXep CLng(Mid$(ma, 3))
@@ -284,6 +292,16 @@ Private Sub GhiDong()
     lst.List(r, 5) = v.TenChu: lst.List(r, 6) = v.DiaChi
     ' sang dong ke tiep cho nhap nhanh
     If r + 1 < lst.ListCount Then lst.ListIndex = r + 1
+End Sub
+
+' SUA 15/12: Nap file POL FAMIS vao CSDL dang mo (modFamisPol.DC_NapPolVaoCSDL)
+Private Sub NapPol()
+    Dim bc As String, path As String
+    path = Trim$(Me.Controls("txtPath").Text)
+    If Not DC_NapPolVaoCSDL(path, bc) Then Exit Sub
+    TatDanhDau
+    NapBang
+    If Len(bc) > 0 Then Me.Controls("lblTong").Caption = bc & "   " & Me.Controls("lblTong").Caption
 End Sub
 
 ' Nap lai tu Excel (file vua Xuat Excel, da sua) -> ghi CSDL
