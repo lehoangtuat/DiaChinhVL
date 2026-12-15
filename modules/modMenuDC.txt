@@ -117,6 +117,7 @@ Private Function TaoMenu(ByVal ten As String) As Long
         Gach h
         Muc h, "G" & ChrW(225) & "n th" & ChrW(244) & "ng tin", "GANTT"
         Muc h, "B" & ChrW(7843) & "ng d" & ChrW(7919) & " li" & ChrW(7879) & "u", "BANGDL"
+        Muc h, "N" & ChrW(7841) & "p POL FAMIS v" & ChrW(224) & "o CSDL...", "NAPPOL"     ' SUA 15/12: modFamisPol
         Muc h, "V" & ChrW(7869) & " nh" & ChrW(227) & "n th" & ChrW(7917) & "a...", "VENHAN"     ' SUA 25/10
 
     Case "BIENTAP"
@@ -279,6 +280,7 @@ Public Sub DC_ChayLenh(ByVal ma As String)
     Case "KTVUNG":    DC_MoKiemVung          ' SUA 05/11: moi vung 1 so thua / 1 loai dat / 1 dien tich
     Case "GANTT":     DC_MoGanTT
     Case "BANGDL":    DC_MoBangDuLieu
+    Case "NAPPOL":    DC_NapPolFamis         ' SUA 15/12: doc file .POL FAMIS vao CSDL
     Case "VENHAN":    DC_MoVeNhan            ' SUA 25/10: form Ve nhan thua (modVeNhan)
     Case "TRICHLUC":  DC_MoTrichLuc
     Case "GANNHAN":   DC_MoGanNhan
