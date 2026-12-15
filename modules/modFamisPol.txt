@@ -1,0 +1,646 @@
+Option Explicit
+
+'============================================================
+' modFamisPol - Doc file .POL cua FAMIS (MicroStation V7) vao CSDL thua dat
+'   Chuyen tu ban C# DCVLMENU (FamisPol.cs + NapPol.cs, 15/12/2026).
+'   Goi tu nut "Nap POL" trong Bang du lieu (frmBangDuLieu)
+'   hoac menu Ban do -> Nap POL FAMIS vao CSDL (ma "NAPPOL").
+'
+' Cau truc file POL (little-endian, chu TCVN3/ABC, chuoi ket thuc 0):
+'   Header 76 byte: +40 so thua, +48 offset ban ghi dau (=76)
+'   Ban ghi thua:
+'     +0 chi so topo; +8 so thua
+'     +24/+32/+40 X,Y min / max / tam (Long, don vi mm)
+'     +48 dien tich tinh; +56 dien tich phap ly (Double)
+'     +64 xu dong [32]; +96 ma loai dat cu; +104 ma MDSD 2003
+'     +108 ten chu [50]; +158 dia chi [82]
+'     +240 so canh N; +248 N x 16 byte {canh, nut dau, nut cuoi, thua ke}
+'   Ma ghep = a*100 + b (2665 = ONT+CLN).
+'   POL KHONG co toa do dinh -> thua them moi khong co ranh (dong R).
+'
+' Khop 1 thua POL voi CSDL:
+'   1) trung (To, Thua)  -> hoi 1 lan: Yes ghi de / No bo qua / Cancel
+'   2) tam POL nam trong ranh 1 thua CSDL chua co so thua -> dien vao thua do
+'   3) con lai -> them dong moi
+'   Gia tri trong cua POL khong xoa gia tri dang co.
+'
+' So to = chu so cuoi ten file (dc10.pol -> 10; "dc10 (1).pol" -> 10).
+' Bang ma loai dat them: C:\DiaChinhVL\FAMIS_MaLoaiDat.txt (UTF-8)
+'   ma=TEN (ma MDSD), cu:ma=TEN (ma loai dat cu). Tu bo sung khi canh
+'   file .pol co file .txt FAMIS xuat cung ten.
+' Khoa cau hinh: BDL_POL (thu muc POL chon gan nhat).
+'============================================================
+
+Public Const FP_FILEMA As String = "C:\DiaChinhVL\FAMIS_MaLoaiDat.txt"
+
+Private Type FP_OFN
+    lStructSize As Long
+    hwndOwner As Long
+    hInstance As Long
+    lpstrFilter As Long
+    lpstrCustomFilter As Long
+    nMaxCustFilter As Long
+    nFilterIndex As Long
+    lpstrFile As Long
+    nMaxFile As Long
+    lpstrFileTitle As Long
+    nMaxFileTitle As Long
+    lpstrInitialDir As Long
+    lpstrTitle As Long
+    Flags As Long
+    nFileOffset As Integer
+    nFileExtension As Integer
+    lpstrDefExt As Long
+    lCustData As Long
+    lpfnHook As Long
+    lpTemplateName As Long
+End Type
+
+Private Declare Function FP_GetOpenFileNameW Lib "comdlg32.dll" Alias "GetOpenFileNameW" (pOpenfilename As FP_OFN) As Long
+Private Declare Function FP_GetActiveWindow Lib "user32" Alias "GetActiveWindow" () As Long
+Private Declare Sub FP_CopyMem Lib "kernel32" Alias "RtlMoveMemory" (dst As Any, src As Any, ByVal n As Long)
+
+' 1 thua doc tu POL: mang Variant theo chi so FP_*
+Private Const FP_THUA As Long = 0
+Private Const FP_X As Long = 1
+Private Const FP_Y As Long = 2
+Private Const FP_DT As Long = 3
+Private Const FP_DTPL As Long = 4
+Private Const FP_LOAI As Long = 5
+Private Const FP_CHU As Long = 6
+Private Const FP_DIACHI As Long = 7
+Private Const FP_XUDONG As Long = 8
+Private Const FP_LOAICU As Long = 9
+
+Private mMDSD As Object          ' Scripting.Dictionary: CStr(ma) -> ten MDSD 2003
+Private mLDCU As Object          ' CStr(ma) -> ten loai dat cu
+Private mTcvn(0 To 255) As Long  ' byte TCVN3 -> ma Unicode
+Private mTcvnNap As Boolean
+
+'============================================================
+' LENH MENU: nap POL vao CSDL mac dinh cua file DGN dang mo
+'============================================================
+Public Sub DC_NapPolFamis()
+    Dim bc As String
+    DC_NapPolVaoCSDL CsdlMacDinh(), bc
+End Sub
+
+'============================================================
+' Nap 1 hoac nhieu file POL vao file CSDL csdlPath.
+'   Tra ve True neu da ghi CSDL. baoCao = dong tom tat (cho nhan tong).
+'============================================================
+Public Function DC_NapPolVaoCSDL(ByVal csdlPath As String, ByRef baoCao As String) As Boolean
+    Dim files As Collection, i As Long, f As String, dangDoc As String
+    Dim cacDs As New Collection, cacTo As New Collection, chiTiet As String
+    Dim ds As Collection, bc As String, soTo As String, chuaBiet As Object
+    Dim tieuDe As String
+    tieuDe = "N" & ChrW(7841) & "p POL FAMIS"
+    baoCao = ""
+    If Len(Trim$(csdlPath)) = 0 Then
+        DC_ThongBao "Ch" & ChrW(432) & "a c" & ChrW(243) & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng d" & ChrW(7851) & "n file CSDL.", tieuDe, vbExclamation
+        Exit Function
+    End If
+
+    Set files = ChonFilePol(DC_DocCauHinh("BDL_POL", ""))
+    If files.Count = 0 Then Exit Function
+    DC_GhiCauHinh "BDL_POL", ThuMucCua(files.Item(1))
+
+    ' doc het cac file truoc: loi file nao thi dung, CSDL chua bi dong toi
+    On Error GoTo LoiDoc
+    NapBangMa
+    Set chuaBiet = CreateObject("Scripting.Dictionary")
+    For i = 1 To files.Count
+        f = files.Item(i)
+        dangDoc = TenFile(f)
+        HocTuTxt f
+        Set ds = DocPol(f, bc, chuaBiet)
+        soTo = SoToTuTen(f)
+        If ds.Count > 0 And Len(soTo) = 0 Then bc = bc & " T" & ChrW(234) & "n file kh" & ChrW(244) & "ng c" & ChrW(243) & " s" & ChrW(7889) & " t" & ChrW(7901) & ": c" & ChrW(7897) & "t T" & ChrW(7901) & " " & ChrW(273) & ChrW(7875) & " tr" & ChrW(7889) & "ng."
+        cacDs.Add ds: cacTo.Add soTo
+        chiTiet = chiTiet & IIf(Len(chiTiet) > 0, vbCrLf, "") & bc
+    Next i
+    dangDoc = ""
+    On Error GoTo LoiNap
+    If chuaBiet.Count > 0 Then
+        chiTiet = chiTiet & vbCrLf & "M" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t ch" & ChrW(432) & "a bi" & ChrW(7871) & "t: " & Join(chuaBiet.Keys, ", ") & _
+                  " (th" & ChrW(234) & "m v" & ChrW(224) & "o " & FP_FILEMA & " d" & ChrW(7841) & "ng ma=TEN)."
+    End If
+
+    ' doc moi CSDL tu file (bang dang mo / sap xep khong anh huong)
+    Dim vungs As Collection, theoSo As Object, v As clsVung, k As String
+    Dim nCo As Long, nPol As Long, j As Long, t As Variant
+    Set vungs = MoCSDL(csdlPath)
+    Set theoSo = CreateObject("Scripting.Dictionary")
+    For i = 1 To vungs.Count
+        Set v = vungs.Item(i)
+        If Len(Trim$(v.soThua)) > 0 Then
+            k = Khoa(v.SoTo, v.soThua)
+            If Not theoSo.Exists(k) Then Set theoSo(k) = v
+        End If
+    Next i
+    For i = 1 To cacDs.Count
+        Set ds = cacDs.Item(i)
+        For j = 1 To ds.Count
+            t = ds.Item(j)
+            nPol = nPol + 1
+            If theoSo.Exists(Khoa(cacTo.Item(i), CStr(t(FP_THUA)))) Then nCo = nCo + 1
+        Next j
+    Next i
+    If nPol = 0 Then
+        DC_ThongBao "File POL kh" & ChrW(244) & "ng c" & ChrW(243) & " th" & ChrW(7917) & "a n" & ChrW(224) & "o." & vbCrLf & chiTiet, tieuDe, vbExclamation
+        Exit Function
+    End If
+
+    Dim ghiDe As Boolean, tl As Long
+    If nCo > 0 Then
+        tl = DC_ThongBao(nCo & " / " & nPol & " th" & ChrW(7917) & "a trong POL " & ChrW(273) & ChrW(227) & " c" & ChrW(243) & " trong CSDL (tr" & ChrW(249) & "ng T" & ChrW(7901) & " + Th" & ChrW(7917) & "a)." & vbCrLf & vbCrLf & _
+            "Yes = ghi " & ChrW(273) & ChrW(232) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t, di" & ChrW(7879) & "n t" & ChrW(237) & "ch, ch" & ChrW(7911) & ", " & ChrW(273) & ChrW(7883) & "a ch" & ChrW(7881) & " theo POL" & vbCrLf & _
+            "No = gi" & ChrW(7919) & " nguy" & ChrW(234) & "n th" & ChrW(7917) & "a " & ChrW(273) & ChrW(227) & " c" & ChrW(243) & ", ch" & ChrW(7881) & " th" & ChrW(234) & "m th" & ChrW(7917) & "a m" & ChrW(7899) & "i" & vbCrLf & _
+            "Cancel = kh" & ChrW(244) & "ng n" & ChrW(7841) & "p", tieuDe, vbYesNoCancel Or vbQuestion)
+        If tl <> vbYes And tl <> vbNo Then Exit Function
+        ghiDe = (tl = vbYes)
+    End If
+
+    ' nap tung thua
+    Dim daNap As Object, nThem As Long, nRanh As Long, nGhiDe As Long, nBoQua As Long, nTrung As Long
+    Set daNap = CreateObject("Scripting.Dictionary")
+    For i = 1 To cacDs.Count
+        Set ds = cacDs.Item(i)
+        soTo = cacTo.Item(i)
+        For j = 1 To ds.Count
+            t = ds.Item(j)
+            k = Khoa(soTo, CStr(t(FP_THUA)))
+            If daNap.Exists(k) Then
+                nTrung = nTrung + 1
+            Else
+                daNap(k) = 1
+                If theoSo.Exists(k) Then
+                    If ghiDe Then
+                        GanThua theoSo(k), t
+                        nGhiDe = nGhiDe + 1
+                    Else
+                        nBoQua = nBoQua + 1
+                    End If
+                Else
+                    Set v = TimTheoRanh(vungs, soTo, t(FP_X), t(FP_Y))
+                    If v Is Nothing Then
+                        Set v = New clsVung
+                        vungs.Add v
+                        nThem = nThem + 1
+                    Else
+                        nRanh = nRanh + 1
+                    End If
+                    v.soThua = CStr(t(FP_THUA))
+                    If Len(soTo) > 0 Then v.SoTo = soTo
+                    GanThua v, t
+                    Set theoSo(k) = v
+                End If
+            End If
+        Next j
+    Next i
+
+    If Not LuuCSDL(vungs, csdlPath) Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng ghi " & ChrW(273) & ChrW(432) & ChrW(7907) & "c CSDL:" & vbCrLf & csdlPath, tieuDe, vbExclamation
+        Exit Function
+    End If
+    DC_NapPolVaoCSDL = True
+
+    Dim dem As String
+    dem = "N" & ChrW(7841) & "p POL: th" & ChrW(234) & "m " & nThem & ", " & ChrW(273) & "i" & ChrW(7873) & "n v" & ChrW(224) & "o th" & ChrW(7917) & "a c" & ChrW(243) & " ranh " & nRanh & _
+          ", ghi " & ChrW(273) & ChrW(232) & " " & nGhiDe & ", b" & ChrW(7887) & " qua " & nBoQua
+    If nTrung > 0 Then dem = dem & ", tr" & ChrW(249) & "ng s" & ChrW(7889) & " trong POL (b" & ChrW(7887) & ") " & nTrung
+    dem = dem & "."
+    If files.Count = 1 Then
+        baoCao = dem & "  " & chiTiet
+    Else
+        baoCao = dem & "  " & ChrW(272) & ChrW(7885) & "c " & files.Count & " file POL, " & nPol & " th" & ChrW(7917) & "a."
+    End If
+    Dim them As String
+    If nThem > 0 Then
+        them = vbCrLf & vbCrLf & nThem & " th" & ChrW(7917) & "a th" & ChrW(234) & "m m" & ChrW(7899) & "i ch" & ChrW(432) & "a c" & ChrW(243) & " ranh (POL kh" & ChrW(244) & "ng ch" & ChrW(7913) & "a t" & ChrW(7885) & "a " & ChrW(273) & ChrW(7897) & " " & ChrW(273) & ChrW(7881) & "nh)." & vbCrLf & _
+               "Mu" & ChrW(7889) & "n c" & ChrW(243) & " ranh: ch" & ChrW(7841) & "y T" & ChrW(7841) & "o Topology v" & ChrW(7899) & "i CSDL n" & ChrW(224) & "y, b" & ChrW(7853) & "t gi" & ChrW(7919) & " th" & ChrW(244) & "ng tin c" & ChrW(361) & "."
+    End If
+    DC_ThongBao dem & vbCrLf & vbCrLf & chiTiet & vbCrLf & "CSDL: " & csdlPath & them, tieuDe, vbInformation
+    Exit Function
+
+LoiDoc:
+    DC_ThongBao "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file " & dangDoc & ":" & vbCrLf & Err.Description & vbCrLf & vbCrLf & _
+                "Ki" & ChrW(7875) & "m tra l" & ChrW(7841) & "i " & ChrW(273) & ChrW(226) & "y c" & ChrW(243) & " ph" & ChrW(7843) & "i file POL c" & ChrW(7911) & "a FAMIS kh" & ChrW(244) & "ng. CSDL ch" & ChrW(432) & "a b" & ChrW(7883) & " thay " & ChrW(273) & ChrW(7893) & "i.", tieuDe, vbExclamation
+    Exit Function
+LoiNap:
+    DC_ThongBao "L" & ChrW(7895) & "i khi n" & ChrW(7841) & "p POL:" & vbCrLf & Err.Description & " (" & Err.Number & ")", tieuDe, vbExclamation
+End Function
+
+'============================================================
+' Gan thong tin POL vao thua (gia tri trong khong xoa gia tri cu)
+'============================================================
+Private Sub GanThua(ByVal v As clsVung, ByVal t As Variant)
+    Dim dt As Double
+    If Len(t(FP_LOAI)) > 0 Then v.loaiDat = t(FP_LOAI)
+    If Len(t(FP_CHU)) > 0 Then v.TenChu = t(FP_CHU)
+    If Len(t(FP_DIACHI)) > 0 Then v.DiaChi = t(FP_DIACHI)
+    dt = t(FP_DTPL)
+    If dt <= 0 Then dt = t(FP_DT)
+    If dt > 0 Then v.Dt = dt
+    If Not v.HasRing Then          ' co ranh thi giu tam tinh tu ranh
+        v.cx = t(FP_X): v.cy = t(FP_Y)
+    End If
+End Sub
+
+' Thua chua co so, cung to (hoac chua co to), ranh chua (x,y); long nhau -> lay thua nho nhat
+Private Function TimTheoRanh(ByVal vungs As Collection, ByVal soTo As String, _
+                             ByVal x As Double, ByVal y As Double) As clsVung
+    Dim i As Long, v As clsVung, kq As clsVung
+    For i = 1 To vungs.Count
+        Set v = vungs.Item(i)
+        If CoTheDien(v, soTo, kq) Then
+            If RanhChuaDiem(v, x, y) Then Set kq = v
+        End If
+    Next i
+    Set TimTheoRanh = kq
+End Function
+
+' thua co ranh, chua co so, cung to, nho hon thua da tim duoc
+Private Function CoTheDien(ByVal v As clsVung, ByVal soTo As String, ByVal kq As clsVung) As Boolean
+    If Not v.HasRing Then Exit Function
+    If Len(Trim$(v.soThua)) > 0 Then Exit Function
+    If Len(Trim$(v.SoTo)) > 0 Then
+        If Gon(v.SoTo) <> Gon(soTo) Then Exit Function
+    End If
+    If Not kq Is Nothing Then
+        If v.Dt >= kq.Dt Then Exit Function
+    End If
+    CoTheDien = True
+End Function
+
+' (x,y) trong ranh ngoai va khong nam trong lo dao
+Private Function RanhChuaDiem(ByVal v As clsVung, ByVal x As Double, ByVal y As Double) As Boolean
+    Dim rg() As Double, n As Long, j As Long, k As Long
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double
+    rg = v.ring
+    n = UBound(rg, 1)
+    If n < 3 Then Exit Function
+    x1 = rg(0, 0): x2 = x1: y1 = rg(0, 1): y2 = y1
+    For j = 1 To n
+        If rg(j, 0) < x1 Then x1 = rg(j, 0)
+        If rg(j, 0) > x2 Then x2 = rg(j, 0)
+        If rg(j, 1) < y1 Then y1 = rg(j, 1)
+        If rg(j, 1) > y2 Then y2 = rg(j, 1)
+    Next j
+    If x < x1 Or x > x2 Or y < y1 Or y > y2 Then Exit Function
+    If Not DiemTrongPolygon(rg, x, y) Then Exit Function
+    For k = 1 To v.Dao.Count
+        rg = v.Dao.Item(k)
+        If DiemTrongPolygon(rg, x, y) Then Exit Function
+    Next k
+    RanhChuaDiem = True
+End Function
+
+' "01" va "1" la mot
+Private Function Khoa(ByVal soTo As String, ByVal soThua As String) As String
+    Khoa = Gon(soTo) & "/" & Gon(soThua)
+End Function
+
+Private Function Gon(ByVal s As String) As String
+    Dim g As String
+    s = Trim$(s)
+    g = s
+    Do While Left$(g, 1) = "0"
+        g = Mid$(g, 2)
+    Loop
+    If Len(g) = 0 And Len(s) > 0 Then g = "0"
+    Gon = g
+End Function
+
+'============================================================
+' DOC FILE POL -> Collection cac mang Variant (sap theo so thua)
+'============================================================
+Private Function DocPol(ByVal path As String, ByRef baoCao As String, ByVal chuaBiet As Object) As Collection
+    Dim d() As Byte, n As Long, off As Long, k As Long, b As Long, soCanh As Long
+    Dim ds As New Collection, t As Variant, cuoi As Long, tam As Collection
+    d = DocByte(path)
+    cuoi = UBound(d) + 1
+    If cuoi < 76 Then Err.Raise vbObjectError + 1, , "File POL qu" & ChrW(225) & " ng" & ChrW(7855) & "n."
+    n = LayLong(d, 40): off = LayLong(d, 48)
+    If n < 0 Or n > 1000000 Or off < 52 Or off > cuoi Then Err.Raise vbObjectError + 2, , "Kh" & ChrW(244) & "ng ph" & ChrW(7843) & "i file POL FAMIS (header kh" & ChrW(244) & "ng h" & ChrW(7907) & "p l" & ChrW(7879) & ")."
+    Set tam = New Collection
+    For k = 0 To n - 1
+        If off + 248 > cuoi Then Err.Raise vbObjectError + 3, , "File POL b" & ChrW(7883) & " c" & ChrW(7855) & "t ngang " & ChrW(7903) & " th" & ChrW(7917) & "a th" & ChrW(7913) & " " & (k + 1) & "."
+        b = off
+        ReDim t(0 To 9)
+        t(FP_THUA) = LayLong(d, b + 8)
+        t(FP_X) = LayLong(d, b + 40) / 1000#
+        t(FP_Y) = LayLong(d, b + 44) / 1000#
+        t(FP_DT) = Round(LayDouble(d, b + 48), 1)
+        t(FP_DTPL) = Round(LayDouble(d, b + 56), 1)
+        t(FP_XUDONG) = LayChuoi(d, b + 64, 32)
+        t(FP_LOAICU) = TenMa(mLDCU, LayLong(d, b + 96), Nothing)
+        t(FP_LOAI) = TenMa(mMDSD, LayLong(d, b + 104), chuaBiet)
+        t(FP_CHU) = LayChuoi(d, b + 108, 50)
+        t(FP_DIACHI) = LayChuoi(d, b + 158, 82)
+        soCanh = LayLong(d, b + 240)
+        If soCanh < 0 Or soCanh > 100000 Then Err.Raise vbObjectError + 4, , "S" & ChrW(7889) & " c" & ChrW(7841) & "nh sai " & ChrW(7903) & " th" & ChrW(7917) & "a " & t(FP_THUA) & "."
+        tam.Add t
+        off = b + 248 + 16 * soCanh
+    Next k
+    Set ds = SapTheoThua(tam)
+    baoCao = ChrW(272) & ChrW(7885) & "c " & ds.Count & " th" & ChrW(7917) & "a t" & ChrW(7915) & " " & TenFile(path) & " (t" & ChrW(7901) & " " & SoToTuTen(path) & ")."
+    If off <> cuoi Then baoCao = baoCao & " C" & ChrW(7843) & "nh b" & ChrW(225) & "o: c" & ChrW(242) & "n " & (cuoi - off) & " byte ch" & ChrW(432) & "a " & ChrW(273) & ChrW(7885) & "c."
+    Set DocPol = ds
+End Function
+
+' Sap xep tang theo so thua (chen; so thua it nen du nhanh)
+Private Function SapTheoThua(ByVal src As Collection) As Collection
+    Dim n As Long, a() As Long, so() As Long, i As Long, j As Long, tmp As Long
+    Dim kq As New Collection, t As Variant
+    n = src.Count
+    If n = 0 Then Set SapTheoThua = kq: Exit Function
+    ReDim a(1 To n): ReDim so(1 To n)
+    For i = 1 To n
+        a(i) = i
+        t = src.Item(i)
+        so(i) = t(FP_THUA)
+    Next i
+    For i = 2 To n
+        tmp = a(i): j = i - 1
+        Do While j >= 1
+            If so(a(j)) <= so(tmp) Then Exit Do
+            a(j + 1) = a(j): j = j - 1
+        Loop
+        a(j + 1) = tmp
+    Next i
+    For i = 1 To n: kq.Add src.Item(a(i)): Next i
+    Set SapTheoThua = kq
+End Function
+
+Private Function DocByte(ByVal path As String) As Byte()
+    Dim f As Integer, d() As Byte, n As Long
+    f = FreeFile
+    Open path For Binary Access Read Shared As #f
+    n = LOF(f)
+    If n = 0 Then
+        Close #f
+        ReDim d(0 To 0)
+        DocByte = d
+        Err.Raise vbObjectError + 1, , "File r" & ChrW(7895) & "ng."
+    End If
+    ReDim d(0 To n - 1)
+    Get #f, 1, d
+    Close #f
+    DocByte = d
+End Function
+
+Private Function LayLong(ByRef d() As Byte, ByVal o As Long) As Long
+    Dim v As Long
+    If o < 0 Or o + 3 > UBound(d) Then Err.Raise vbObjectError + 5, , ChrW(272) & ChrW(7885) & "c v" & ChrW(432) & ChrW(7907) & "t cu" & ChrW(7889) & "i file."
+    FP_CopyMem v, d(o), 4
+    LayLong = v
+End Function
+
+Private Function LayDouble(ByRef d() As Byte, ByVal o As Long) As Double
+    Dim v As Double
+    If o < 0 Or o + 7 > UBound(d) Then Err.Raise vbObjectError + 5, , ChrW(272) & ChrW(7885) & "c v" & ChrW(432) & ChrW(7907) & "t cu" & ChrW(7889) & "i file."
+    FP_CopyMem v, d(o), 8
+    LayDouble = v
+End Function
+
+' Chuoi TCVN3 ket thuc 0, dai toi da len byte -> Unicode
+Private Function LayChuoi(ByRef d() As Byte, ByVal o As Long, ByVal dai As Long) As String
+    Dim e As Long, s As String, i As Long
+    NapTcvn
+    e = o
+    Do While e < o + dai And e <= UBound(d)
+        If d(e) = 0 Then Exit Do
+        e = e + 1
+    Loop
+    If e <= o Then Exit Function
+    s = Space$(e - o)
+    For i = o To e - 1
+        Mid$(s, i - o + 1, 1) = ChrW(mTcvn(d(i)))
+    Next i
+    LayChuoi = Trim$(s)
+End Function
+
+Public Function FP_Tcvn3(ByRef b() As Byte) As String
+    Dim i As Long, s As String
+    NapTcvn
+    s = Space$(UBound(b) - LBound(b) + 1)
+    For i = LBound(b) To UBound(b)
+        Mid$(s, i - LBound(b) + 1, 1) = ChrW(mTcvn(b(i)))
+    Next i
+    FP_Tcvn3 = s
+End Function
+
+Private Sub NapTcvn()
+    Dim a() As String, u() As String, i As Long
+    If mTcvnNap Then Exit Sub
+    For i = 0 To 255: mTcvn(i) = i: Next i
+    a = Split("184,181,182,183,185,168,190,187,188,189,198,169,202,199,200,201,203,174,208,204,206,207,209,170,213,210,211,212,214,221,215,216,220,222,227,223,225,226,228,171,232,229,230,231,233,172,237", ",")
+    u = Split("225,224,7843,227,7841,259,7855,7857,7859,7861,7863,226,7845,7847,7849,7851,7853,273,233,232,7867,7869,7865,234,7871,7873,7875,7877,7879,237,236,7881,297,7883,243,242,7887,245,7885,244,7889,7891,7893,7895,7897,417,7899", ",")
+    For i = 0 To UBound(a): mTcvn(CLng(a(i))) = CLng(u(i)): Next i
+    a = Split("234,235,236,238,243,239,241,242,244,173,248,245,246,247,249,253,250,251,252,254,161,162,167,163,164,165,166", ",")
+    u = Split("7901,7903,7905,7907,250,249,7911,361,7909,432,7913,7915,7917,7919,7921,253,7923,7927,7929,7925,258,194,272,202,212,416,431", ",")
+    For i = 0 To UBound(a): mTcvn(CLng(a(i))) = CLng(u(i)): Next i
+    mTcvnNap = True
+End Sub
+
+'============================================================
+' BANG MA LOAI DAT
+'============================================================
+Private Sub NapBangMa()
+    Set mMDSD = CreateObject("Scripting.Dictionary")
+    Set mLDCU = CreateObject("Scripting.Dictionary")
+    mMDSD("26") = "ONT": mMDSD("36") = "DGT": mMDSD("50") = "TON"
+    mMDSD("52") = "NTD": mMDSD("53") = "SON": mMDSD("65") = "CLN"
+    mLDCU("19") = "CN": mLDCU("42") = "GT": mLDCU("49") = "N" & ChrW(272): mLDCU("53") = "T"
+    mLDCU("58") = "Sg(su" & ChrW(7889) & "i)": mLDCU("5319") = "CN": mLDCU("5320") = "Q"
+    ' file ma them (UTF-8): ma=TEN, cu:ma=TEN
+    Dim txt As String, dong() As String, i As Long, s As String, p As Long, bang As Object, ma As String
+    txt = DocUtf8(FP_FILEMA)
+    If Len(txt) = 0 Then Exit Sub
+    dong = Split(Replace(txt, vbCr, ""), vbLf)
+    For i = 0 To UBound(dong)
+        s = Trim$(dong(i))
+        If Len(s) > 0 And Left$(s, 1) <> "'" And Left$(s, 1) <> "#" Then
+            Set bang = mMDSD
+            If LCase$(Left$(s, 3)) = "cu:" Then Set bang = mLDCU: s = Mid$(s, 4)
+            p = InStr(s, "=")
+            If p > 1 Then
+                ma = Trim$(Left$(s, p - 1))
+                If LaSoNguyen(ma) Then bang(CStr(CLng(ma))) = Trim$(Mid$(s, p + 1))
+            End If
+        End If
+    Next i
+End Sub
+
+Private Function TenMa(ByVal bang As Object, ByVal ma As Long, ByVal chuaBiet As Object) As String
+    Dim k As String
+    k = CStr(ma)
+    If bang.Exists(k) Then TenMa = bang(k): Exit Function
+    If ma >= 100 Then
+        If bang.Exists(CStr(ma \ 100)) And bang.Exists(CStr(ma Mod 100)) Then
+            TenMa = bang(CStr(ma \ 100)) & "+" & bang(CStr(ma Mod 100))
+            Exit Function
+        End If
+    End If
+    If ma <= 0 Then Exit Function
+    If Not chuaBiet Is Nothing Then
+        If Not chuaBiet.Exists(k) Then chuaBiet(k) = 1
+    End If
+    TenMa = "#" & k
+End Function
+
+' Hoc ma tu file .txt FAMIS xuat cung ten canh .pol (cot | : 1 = thua, 6 = loai cu, 7 = MDSD)
+Private Sub HocTuTxt(ByVal polPath As String)
+    Dim txtPath As String, d() As Byte, maTheoThua As Object, n As Long, off As Long, k As Long
+    Dim dong() As String, p() As String, i As Long, th As String, cu As String, md As String
+    Dim ma As Variant, moi As String, tb() As Byte, f As Integer
+    On Error GoTo Thoat
+    txtPath = Left$(polPath, InStrRev(polPath, ".")) & "txt"
+    If Len(Dir$(txtPath)) = 0 Then Exit Sub
+    d = DocByte(polPath)
+    Set maTheoThua = CreateObject("Scripting.Dictionary")
+    n = LayLong(d, 40): off = LayLong(d, 48)
+    For k = 0 To n - 1
+        If off + 248 > UBound(d) + 1 Then Exit For
+        maTheoThua(CStr(LayLong(d, off + 8))) = Array(LayLong(d, off + 96), LayLong(d, off + 104))
+        off = off + 248 + 16 * LayLong(d, off + 240)
+    Next k
+    tb = DocByte(txtPath)
+    dong = Split(FP_Tcvn3(tb), vbLf)
+    For i = 0 To UBound(dong)
+        p = Split(dong(i), "|")
+        If UBound(p) >= 8 Then
+            th = Trim$(p(1))
+            If LaSoNguyen(th) Then
+                th = CStr(CLng(th))
+                If maTheoThua.Exists(th) Then
+                    ma = maTheoThua(th)
+                    cu = Trim$(Replace(p(6), vbCr, "")): md = Trim$(Replace(p(7), vbCr, ""))
+                    If Len(md) > 0 And InStr(md, "+") = 0 And Not mMDSD.Exists(CStr(ma(1))) Then
+                        mMDSD(CStr(ma(1))) = md: moi = moi & ma(1) & "=" & md & vbCrLf
+                    End If
+                    If Len(cu) > 0 And Not mLDCU.Exists(CStr(ma(0))) Then
+                        mLDCU(CStr(ma(0))) = cu: moi = moi & "cu:" & ma(0) & "=" & cu & vbCrLf
+                    End If
+                End If
+            End If
+        End If
+    Next i
+    If Len(moi) > 0 Then
+        Dim cuTxt As String
+        cuTxt = DocUtf8(FP_FILEMA)
+        If Len(cuTxt) > 0 And Right$(cuTxt, 1) <> vbLf Then cuTxt = cuTxt & vbCrLf
+        GhiUtf8 FP_FILEMA, cuTxt & moi
+    End If
+Thoat:
+    Err.Clear
+End Sub
+
+Private Function LaSoNguyen(ByVal s As String) As Boolean
+    Dim i As Long
+    If Len(s) = 0 Or Len(s) > 9 Then Exit Function
+    For i = 1 To Len(s)
+        If Mid$(s, i, 1) < "0" Or Mid$(s, i, 1) > "9" Then Exit Function
+    Next i
+    LaSoNguyen = True
+End Function
+
+Private Function DocUtf8(ByVal path As String) As String
+    Dim st As Object
+    On Error GoTo Thoat
+    If Len(Dir$(path)) = 0 Then Exit Function
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile path
+    DocUtf8 = st.ReadText(-1)
+    st.Close
+    Exit Function
+Thoat:
+    Err.Clear
+End Function
+
+Private Sub GhiUtf8(ByVal path As String, ByVal txt As String)
+    Dim st As Object
+    On Error GoTo Thoat
+    If Len(Dir$("C:\DiaChinhVL", vbDirectory)) = 0 Then MkDir "C:\DiaChinhVL"
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.WriteText txt
+    st.SaveToFile path, 2
+    st.Close
+    Exit Sub
+Thoat:
+    Err.Clear
+End Sub
+
+'============================================================
+' TEN FILE / SO TO
+'============================================================
+' So to = chu so cuoi ten file; "dc10 (1)" -> bo "(1)" roi lay lai
+Private Function SoToTuTen(ByVal path As String) As String
+    Dim ten As String, p As Long, so As String, i As Long
+    ten = TenFile(path)
+    p = InStrRev(ten, ".")
+    If p > 0 Then ten = Left$(ten, p - 1)
+    ten = Trim$(ten)
+    If Right$(ten, 1) = ")" Then
+        p = InStrRev(ten, "(")
+        If p > 0 Then
+            If LaSoNguyen(Mid$(ten, p + 1, Len(ten) - p - 1)) Then ten = RTrim$(Left$(ten, p - 1))
+        End If
+    End If
+    For i = Len(ten) To 1 Step -1
+        If Mid$(ten, i, 1) < "0" Or Mid$(ten, i, 1) > "9" Then Exit For
+        so = Mid$(ten, i, 1) & so
+    Next i
+    If Len(so) = 0 Or Len(so) > 9 Then Exit Function
+    If CLng(so) = 0 Then Exit Function
+    SoToTuTen = CStr(CLng(so))
+End Function
+
+Private Function TenFile(ByVal path As String) As String
+    TenFile = Mid$(path, InStrRev(path, "\") + 1)
+End Function
+
+Private Function ThuMucCua(ByVal path As String) As String
+    Dim p As Long
+    p = InStrRev(path, "\")
+    If p > 0 Then ThuMucCua = Left$(path, p - 1)
+End Function
+
+'============================================================
+' CHON NHIEU FILE .POL (hop thoai Unicode)
+'============================================================
+Private Function ChonFilePol(ByVal thuMucDau As String) As Collection
+    Dim ofn As FP_OFN, sBuf As String, sFil As String, sTit As String, sDir As String
+    Dim kq As New Collection, parts() As String, i As Long, thu As String, p As Long
+    Set ChonFilePol = kq
+    sBuf = String$(65536, vbNullChar)
+    sFil = "POL FAMIS (*.pol)" & vbNullChar & "*.pol" & vbNullChar & "All (*.*)" & vbNullChar & "*.*" & vbNullChar & vbNullChar
+    sTit = "Ch" & ChrW(7885) & "n file POL c" & ChrW(7911) & "a FAMIS (ch" & ChrW(7885) & "n " & ChrW(273) & ChrW(432) & ChrW(7907) & "c nhi" & ChrW(7873) & "u file)"
+    sDir = thuMucDau & vbNullChar
+    ofn.lStructSize = LenB(ofn)
+    ofn.hwndOwner = FP_GetActiveWindow()
+    ofn.lpstrFilter = StrPtr(sFil)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = StrPtr(sBuf)
+    ofn.nMaxFile = Len(sBuf)
+    ofn.lpstrTitle = StrPtr(sTit)
+    If Len(thuMucDau) > 0 Then ofn.lpstrInitialDir = StrPtr(sDir)
+    ofn.Flags = &H80000 Or &H200 Or &H1000 Or &H4 Or &H8   ' EXPLORER|MULTI|FILEMUSTEXIST|HIDEREADONLY|NOCHANGEDIR
+    If FP_GetOpenFileNameW(ofn) = 0 Then Exit Function
+    p = InStr(sBuf, vbNullChar & vbNullChar)
+    If p > 0 Then sBuf = Left$(sBuf, p - 1)
+    parts = Split(sBuf, vbNullChar)
+    If UBound(parts) < 0 Then Exit Function
+    If UBound(parts) = 0 Then
+        kq.Add parts(0)
+    Else
+        thu = parts(0)
+        If Right$(thu, 1) <> "\" Then thu = thu & "\"
+        For i = 1 To UBound(parts)
+            If Len(parts(i)) > 0 Then kq.Add thu & parts(i)
+        Next i
+    End If
+End Function
