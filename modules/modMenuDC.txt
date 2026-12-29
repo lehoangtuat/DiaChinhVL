@@ -119,6 +119,11 @@ Private Function TaoMenu(ByVal ten As String) As Long
         Muc h, "B" & ChrW(7843) & "ng d" & ChrW(7919) & " li" & ChrW(7879) & "u", "BANGDL"
         Muc h, "N" & ChrW(7841) & "p POL FAMIS v" & ChrW(224) & "o CSDL...", "NAPPOL"     ' SUA 15/12: modFamisPol
         Muc h, "V" & ChrW(7869) & " nh" & ChrW(227) & "n th" & ChrW(7917) & "a...", "VENHAN"     ' SUA 25/10
+        Dim hQK As Long     ' SUA 22/12: menu con Quy hoach & Ke hoach (modQHHuyen)
+        hQK = MenuCon(h, "Quy ho" & ChrW(7841) & "ch && K" & ChrW(7871) & " ho" & ChrW(7841) & "ch")
+        Muc hQK, "1. K" & ChrW(7871) & "t n" & ChrW(7889) & "i d" & ChrW(7919) & " li" & ChrW(7879) & "u QH&&KH...", "QHHTHUMUC"
+        Muc hQK, "2. B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch", "QHHUYEN"
+        Muc hQK, "3. B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " k" & ChrW(7871) & " ho" & ChrW(7841) & "ch", "KHHUYEN"
 
     Case "BIENTAP"
         Dim hS As Long, tl As Variant, tlCu As Long, hQ As Long
@@ -249,7 +254,7 @@ Private Function TaoMenu(ByVal ten As String) As Long
         Gach h
         Muc h, "Chi" & ChrW(7873) & "u d" & ChrW(224) & "i c" & ChrW(7841) & "nh...", "GHICD"
         Muc h, "Ki" & ChrW(7875) & "m tra v" & ChrW(249) & "ng th" & ChrW(7917) & "a (giao n" & ChrW(7897) & "p TW)", "KTVUNG"     ' SUA 05/11
-        Muc h, "Convert Font TCVN3 - Unicode", "DOIFONT"
+        Muc h, "S" & ChrW(7889) & " h" & ChrW(243) & "a b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " t" & ChrW(7915) & " " & ChrW(7843) & "nh qu" & ChrW(233) & "t...", "SOHOA"     ' SUA 23/12: modSoHoa (thay dong Convert Font 1 file)
         Muc h, "Convert Font nhi" & ChrW(7873) & "u file (TCVN3 / Unicode)...", "CFONT"
         Muc h, "G" & ChrW(7855) & "n tag b" & ChrW(7843) & "ng t" & ChrW(7885) & "a " & ChrW(273) & ChrW(7897) & " (l" & ChrW(224) & "m file m" & ChrW(7851) & "u tr" & ChrW(237) & "ch l" & ChrW(7909) & "c)...", "GANTAG"
 
@@ -281,6 +286,12 @@ Public Sub DC_ChayLenh(ByVal ma As String)
     Case "GANTT":     DC_MoGanTT
     Case "BANGDL":    DC_MoBangDuLieu
     Case "NAPPOL":    DC_NapPolFamis         ' SUA 15/12: doc file .POL FAMIS vao CSDL
+    Case "QUYHOACH":  DC_MoQuyHoach          ' SUA 16/12: bang lop ban do quy hoach (tham chieu DGN)
+    Case "QHHUYEN":   DC_QHHuyen             ' SUA 21/12: phu QH 2030 huyen len to (bat/tat)
+    Case "QHHTHUMUC": DC_QHHuyenThuMuc       ' SUA 21/12: ini QH_DGN
+    Case "KHHUYEN":   DC_KHHuyen             ' SUA 22/12: phu ke hoach SDD huyen len to (bat/tat)
+    Case "QHXUAT":    DC_XuatQuyHoachWeb     ' SUA 17/12: DGN quy hoach -> C:\DiaChinhVL\QuyHoach\web\*.js
+    Case "QHMAYCHU":  DC_DatMayChuQH         ' SUA 17/12: ini QH_WEB (NAS Synology)
     Case "VENHAN":    DC_MoVeNhan            ' SUA 25/10: form Ve nhan thua (modVeNhan)
     Case "TRICHLUC":  DC_MoTrichLuc
     Case "GANNHAN":   DC_MoGanNhan
@@ -298,6 +309,7 @@ Public Sub DC_ChayLenh(ByVal ma As String)
     Case "GHICD":      DC_MoChieuDaiCanh      ' SUA 17/10: form kieu "Ban do canh" (modChieuDai)
     Case "DOIFONT":    DC_DoiFontTcvn3
     Case "CFONT":      DC_MoConvertFont
+    Case "SOHOA":      DC_MoSoHoa            ' SUA 23/12: so hoa anh quet (ban C#, DCVLMENU.dll)
     Case "GANTAG":     DC_GanTagBang
     Case "TDTOADO":    DC_TDToaDo
     Case "TDGOCCANH":  DC_TDGocCanh
