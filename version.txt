@@ -1,2 +1,5 @@
-3.6
-Nap file POL FAMIS vao CSDL (nut Nap POL trong Bang du lieu, menu Ban do -> Nap POL FAMIS); Dien LD/DT tu bang: dien muc nao con thieu (LD hoac DT), khong chi thua chi co so thua
+3.7
+So hoa ban do tu anh quet (menu Tien ich): doc anh TIFF / RLE Intergraph, dung ranh, doc nhan ke ca nhan nghieng, duyet roi ve vao DGN. Tu cai kem vao C:\DCVLMENU
+Quy hoach & Ke hoach (menu Ban do): phu ban do quy hoach / ke hoach su dung dat cua huyen len to dang mo (can chon thu muc du lieu truoc)
+Convert Font: them kieu VNI -> Unicode, sua ca chu VNI da bi doi nham
+Trich luc, tach / hop thua: phan dien vao hien mau do
