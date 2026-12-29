@@ -3,6 +3,8 @@
 '   Form: frmConvertFont (tao dong). Menu Tien ich -> "CFONT".
 '   Kieu 0: TCVN3 (.VnTime/.VnTimeH...) -> Unicode (Times New Roman)
 '   Kieu 1: Unicode -> TCVN3 (.VnTime ; chu hoa co dau -> .VnTimeH)
+'   Kieu 2: VNI -> Unicode (Times New Roman), sua ca chu VNI da bi doi nham
+'           theo bang TCVN3 (SUA 29/12, can module modVni)
 '   Loc theo Level.Number (-1 = tat ca lop).
 '   File khac file hien tai: OpenDesignFileForProgram -> sua -> Save -> Close.
 '============================================================
@@ -243,7 +245,12 @@ Public Function CF_XuLyFile(ByVal path As String, ByVal cheDo As Long, ByVal lvS
     If saoLuu Then
         Dim fso As Object
         Set fso = CreateObject("Scripting.FileSystemObject")
-        fso.CopyFile path, path & ".bak", True
+        Dim pBak As String
+        pBak = path & ".bak"
+        ' SUA 29/12: kieu VNI khong ghi de .bak cu (co the la ban goc duy nhat)
+        If cheDo = 2 And fso.FileExists(pBak) Then pBak = path & "." & Format$(Now, "yyyymmdd_hhnnss") & ".bak"
+        Err.Clear
+        fso.CopyFile path, pBak, True
         If Err.Number <> 0 Then
             CF_XuLyFile = "Kh" & ChrW(244) & "ng sao l" & ChrW(432) & "u " & ChrW(273) & ChrW(432) & ChrW(7907) & "c (.bak): " & Err.Description
             Exit Function
@@ -291,9 +298,10 @@ Public Function CF_XuLyFile(ByVal path As String, ByVal cheDo As Long, ByVal lvS
     Set fV = TimFont(df, FONT_TCVN)
     Set fVH = TimFont(df, FONT_TCVN_H)
     If fVH Is Nothing Then Set fVH = fV
-    If cheDo = 0 And fU Is Nothing Then Err.Raise vbObjectError + 1, , "Kh" & ChrW(244) & "ng c" & ChrW(243) & " font " & DC_FONT_VIET
+    If cheDo <> 1 And fU Is Nothing Then Err.Raise vbObjectError + 1, , "Kh" & ChrW(244) & "ng c" & ChrW(243) & " font " & DC_FONT_VIET
     If cheDo = 1 And fV Is Nothing Then Err.Raise vbObjectError + 2, , "Kh" & ChrW(244) & "ng c" & ChrW(243) & " font " & FONT_TCVN
 
+    If cheDo = 2 Then DC_VniBatDau
     For Each m In df.Models
         GhiLog "MODEL " & m.Name
         soChu = soChu + XuLyModel(m, cheDo, lvSo, fU, fV, fVH)
@@ -330,6 +338,11 @@ Private Function XuLyModel(ByVal m As ModelReference, ByVal cheDo As Long, ByVal
         End If
     Loop
     GhiLog "  so phan tu chu: " & ds.Count
+    If cheDo = 2 Then               ' dem truoc de biet kieu chu chiem da so
+        For i = 1 To ds.Count
+            DemVni ds.Item(i)
+        Next i
+    End If
     For i = 1 To ds.Count
         Set el = ds.Item(i)
         GhiLog "  #" & i & " type=" & el.Type & " id=" & DLongToString(el.ID)
@@ -339,6 +352,28 @@ Private Function XuLyModel(ByVal m As ModelReference, ByVal cheDo As Long, ByVal
             XuLyModel = XuLyModel + ThayText(m, el, cheDo, fU, fV, fVH)
         End If
     Next i
+End Function
+
+' Dem kieu chu (VNI / VNI doi nham / Unicode) cua 1 phan tu
+Private Sub DemVni(ByVal el As Element)
+    Dim subs As ElementEnumerator, oT As TextElement
+    On Error Resume Next
+    If el.Type = msdElementTypeTextNode Then
+        Set subs = el.AsComplexElement.GetSubElements
+        Do While subs.MoveNext
+            If subs.Current.Type = msdElementTypeText Then
+                Set oT = subs.Current.AsTextElement
+                DC_VniDem oT.Text, LaFontVni(TenFontAT(oT))
+            End If
+        Loop
+    Else
+        Set oT = el.AsTextElement
+        If Not oT Is Nothing Then DC_VniDem oT.Text, LaFontVni(TenFontAT(oT))
+    End If
+End Sub
+
+Private Function LaFontVni(ByVal tenFont As String) As Boolean
+    LaFontVni = (LCase$(Left$(Trim$(tenFont), 3)) = "vni")
 End Function
 
 ' ------------------------------------------------------------
@@ -442,6 +477,7 @@ Private Function CanDoi(ByVal tenFont As String, ByVal s As String, ByVal cheDo 
     Dim fn As String, laVn As Boolean, hoa As Boolean
     fn = LCase$(Trim$(tenFont))
     laVn = (Left$(fn, 2) = "vn" Or Left$(fn, 3) = ".vn")
+    If LaFontVni(fn) Then laVn = False      ' SUA 29/12: "VNI-Times", "VNI-Helve" cung bat dau bang "vn" nhung KHONG phai TCVN3
     If cheDo = 0 Then
         If laVn Then
             sMoi = TcvnSangUni(s)
@@ -449,13 +485,21 @@ Private Function CanDoi(ByVal tenFont As String, ByVal s As String, ByVal cheDo 
         ElseIf (Len(fn) = 0 Or Not FontUnicode(fn)) And LaTcvn3(s) Then
             ' font so (V7 / RSC: 160, 155...) nhung noi dung la ma TCVN3
             sMoi = TcvnSangUni(s)
+            If DC_LaVni(s, sMoi) Then Exit Function     ' SUA 29/12: chu VNI, doi theo TCVN3 se hong
         Else
             Exit Function
         End If
         Set fMoi = fU
         CanDoi = True
+    ElseIf cheDo = 2 Then
+        If laVn Then Exit Function          ' font .Vn... la TCVN3 -> dung kieu 0
+        If Not DC_VniSangUnicode(s, LaFontVni(fn), sMoi) Then
+            If Not LaFontVni(fn) Then Exit Function     ' da dung, giu nguyen
+        End If
+        Set fMoi = fU
+        CanDoi = True
     Else
-        If laVn Then Exit Function
+        If laVn Or LaFontVni(fn) Then Exit Function
         If Not CoKyTuViet(s) Then Exit Function
         sMoi = UnicodeSangTcvn3(s, hoa)
         If hoa Then Set fMoi = fVH Else Set fMoi = fV
