@@ -1,0 +1,71 @@
+'============================================================
+' modSoHoa - Mo cua so "So hoa ban do tu anh quet" cua ban C# (DCVLMENU.dll)
+'   Menu Tien ich -> SOHOA -> DC_MoSoHoa
+'   Phan so hoa nam trong D:\Claude\DiaChinhVL_CSharp\SoHoa*.cs; o day chi nap
+'   add-in roi gui key-in  DCVLMENU LENH SOHOA.
+'   May khac: can DCVLMENU.dll (ban 1.0.7 tro len) trong MS_ADDINPATH, C:\DCVLMENU
+'   hoac C:\DiaChinhVL\CSharp.
+'   SUA 23/12: moi.
+'============================================================
+Option Explicit
+
+Private Declare Function FindWindowExW Lib "user32" (ByVal hCha As Long, ByVal hSau As Long, ByVal lpLop As Long, ByVal lpTen As Long) As Long
+Private Declare Function GetClassNameA Lib "user32" (ByVal hwnd As Long, ByVal lpLop As String, ByVal nMax As Long) As Long
+
+Private Const SH_DLL As String = "DCVLMENU.dll"
+Private Const SH_BIEN As String = "MS_ADDINPATH"
+
+Public Sub DC_MoSoHoa()
+    If Not ChuanBiDuongDan() Then
+        DC_ThongBao "Ch" & ChrW(432) & "a t" & ChrW(236) & "m th" & ChrW(7845) & "y DCVLMENU.dll (ph" & ChrW(7847) & "n C# ch" & ChrW(7913) & "a ch" & ChrW(7913) & "c n" & ChrW(259) & "ng s" & ChrW(7889) & " h" & ChrW(243) & "a) tr" & ChrW(234) & "n m" & ChrW(225) & "y n" & ChrW(224) & "y." & vbCrLf & vbCrLf & _
+                    "Ch" & ChrW(233) & "p DCVLMENU.dll, DCVLMENU_lenh.txt v" & ChrW(224) & " commands.xml v" & ChrW(224) & "o C:\DCVLMENU" & vbCrLf & _
+                    "r" & ChrW(7891) & "i b" & ChrW(7845) & "m l" & ChrW(7841) & "i m" & ChrW(7909) & "c n" & ChrW(224) & "y.", "S" & ChrW(7889) & " h" & ChrW(243) & "a b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891), vbExclamation
+        Exit Sub
+    End If
+
+    ' Add-in tu mo menu C# khi nap lan dau: neu truoc do menu C# chua mo thi dong lai
+    Dim coMenu As Boolean
+    coMenu = MenuCSDangMo()
+    CadInputQueue.SendKeyin "mdl load DCVLMENU"
+    If Not coMenu Then CadInputQueue.SendKeyin "DCVLMENU DONG"
+    CadInputQueue.SendKeyin "DCVLMENU LENH SOHOA"
+End Sub
+
+'--- MS_ADDINPATH da co thu muc chua DCVLMENU.dll chua; chua thi them cho phien nay
+Private Function ChuanBiDuongDan() As Boolean
+    Dim ws As Object, gt As String, p As Variant
+    Set ws = ActiveWorkspace
+    If ws.IsConfigurationVariableDefined(SH_BIEN) Then gt = ws.ConfigurationVariableValue(SH_BIEN)
+    For Each p In Split(gt, ";")
+        If CoDll(CStr(p)) Then ChuanBiDuongDan = True: Exit Function
+    Next p
+    For Each p In Array("D:\Claude\DiaChinhVL_CSharp\bin\", "C:\DCVLMENU\", "C:\DiaChinhVL\CSharp\")
+        If CoDll(CStr(p)) Then
+            If Len(gt) > 0 Then gt = gt & ";"
+            ws.AddConfigurationVariable SH_BIEN, gt & CStr(p), False
+            ChuanBiDuongDan = True
+            Exit Function
+        End If
+    Next p
+End Function
+
+Private Function CoDll(ByVal thu As String) As Boolean
+    thu = Trim$(Replace(thu, "/", "\"))
+    If Len(thu) = 0 Then Exit Function
+    If Right$(thu, 1) <> "\" Then thu = thu & "\"
+    On Error Resume Next            ' o dia / duong dan mang khong ton tai
+    CoDll = (Len(Dir$(thu & SH_DLL)) > 0)
+End Function
+
+'--- Cua so menu C# (cung tieu de voi menu VBA -> bo qua lop ThunderDFrame cua VBA)
+Private Function MenuCSDangMo() As Boolean
+    Dim h As Long, ten As String, lop As String, n As Long
+    ten = ChrW(272) & ChrW(7883) & "a Ch" & ChrW(237) & "nh VL"
+    Do
+        h = FindWindowExW(0, h, 0, StrPtr(ten))
+        If h = 0 Then Exit Do
+        lop = String$(128, 0)
+        n = GetClassNameA(h, lop, 128)
+        If Left$(lop, n) <> "ThunderDFrame" Then MenuCSDangMo = True: Exit Function
+    Loop
+End Function
