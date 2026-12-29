@@ -56,6 +56,7 @@ Public Sub DC_XemVeTinh()
     html = html & "#info a{margin-left:8px}</style></head><body><div id=""map""></div>"
     html = html & "<div id=""info""><b>" & JsEsc(ActiveDesignFile.Name) & "</b> &middot; " & mSoDuong & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng, " & mSoBo & " th" & ChrW(7917) & "a"
     html = html & " &middot; KTT " & Format$(mKTT, "0.00##") & "&deg;<a id=""gg"" href=""#"" target=""_blank"">M" & ChrW(7903) & " Google Maps t" & ChrW(7841) & "i " & ChrW(273) & ChrW(226) & "y</a></div>"
+    html = html & "<style>" & QHW_Css() & "</style>" & QHW_TheScript()     ' SUA 17/12: file QH da xuat
     html = html & "<script>" & vbLf
     html = html & "var D=" & duongJS & ";" & vbLf
     html = html & "var P=" & thuaJS & ";" & vbLf
@@ -65,9 +66,11 @@ Public Sub DC_XemVeTinh()
     html = html & "var gD=L.layerGroup(D.map(function(l){return L.polyline(l,{color:'#ffff00',weight:1.5})})).addTo(map);" & vbLf
     html = html & "var gP=L.layerGroup(P.map(function(t){return L.polygon(t.r,{color:'#00e5ff',weight:1,fillOpacity:0.05})"
     html = html & ".bindPopup('<b>Th" & ChrW(7917) & "a '+t.s+'</b> &middot; T" & ChrW(7901) & " '+t.t+'<br>Lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t: '+t.l+'<br>Di" & ChrW(7879) & "n t" & ChrW(237) & "ch: '+t.d+' m&sup2;'+(t.c?'<br>Ch" & ChrW(7911) & ": '+t.c:''))})).addTo(map);" & vbLf
-    html = html & "L.control.layers({'" & ChrW(7842) & "nh v" & ChrW(7879) & " tinh':anh,'B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng':osm},{'" & ChrW(272) & ChrW(432) & ChrW(7901) & "ng ranh':gD,'Th" & ChrW(7917) & "a (CSDL)':gP}).addTo(map);" & vbLf
+    html = html & "var ov={'" & ChrW(272) & ChrW(432) & ChrW(7901) & "ng ranh':gD,'Th" & ChrW(7917) & "a (CSDL)':gP};" & vbLf          ' SUA 17/12: lop quy hoach (modQHWeb)
     html = html & "L.control.scale({imperial:false}).addTo(map);" & vbLf
     html = html & "map.fitBounds([[" & Num(mMinLa) & "," & Num(mMinLo) & "],[" & Num(mMaxLa) & "," & Num(mMaxLo) & "]]);" & vbLf
+    html = html & "var lc=L.control.layers({'" & ChrW(7842) & "nh v" & ChrW(7879) & " tinh':anh,'B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng':osm},ov).addTo(map);" & vbLf
+    html = html & QHW_JsLop(Num(mMinLa), Num(mMinLo), Num(mMaxLa), Num(mMaxLo))
     html = html & "function cn(){var c=map.getCenter();document.getElementById('gg').href='https://www.google.com/maps/@'+c.lat.toFixed(6)+','+c.lng.toFixed(6)+','+map.getZoom()+'z/data=!3m1!1e3';}" & vbLf
     html = html & "map.on('moveend',cn);cn();" & vbLf
     html = html & "</script></body></html>"
@@ -286,6 +289,22 @@ CapNhatKhung:
     If lon < mMinLo Then mMinLo = lon
     If lon > mMaxLo Then mMaxLo = lon
     ChuyenToaDo = True
+End Function
+
+' SUA 17/12: cho modQHWeb doi toa do (goi DC_VTChuanBi 1 lan truoc)
+Public Sub DC_VTChuanBi()
+    mKTT = DC_KinhTuyenTruc(): mDatum7 = (DC_DocCauHinh("DATUM7", "1") <> "0")
+End Sub
+
+' SUA 17/12: KTT tam thoi (file GML ghi san KTT trong srsRevert)
+Public Sub DC_VTDatKTT(ByVal ktt As Double)
+    If mKTT = 0 Then DC_VTChuanBi
+    mKTT = ktt
+End Sub
+
+Public Function DC_VN2000SangWGS(ByVal E As Double, ByVal N As Double, ByRef lat As Double, ByRef lon As Double) As Boolean
+    If mKTT = 0 Then DC_VTChuanBi
+    DC_VN2000SangWGS = ChuyenToaDo(E, N, lat, lon)
 End Function
 
 Private Function Atn2(ByVal y As Double, ByVal x As Double) As Double
