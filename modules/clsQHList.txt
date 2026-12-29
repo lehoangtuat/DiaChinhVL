@@ -1,0 +1,25 @@
+Option Explicit
+' Bat su kien ListBox cua frmQuyHoach (cay lop / danh sach level)
+Public WithEvents lst As MSForms.ListBox
+Public Form As Object
+Public ma As String
+
+Private Sub lst_Click()
+    If Not Form Is Nothing Then Form.QH_Click ma
+End Sub
+
+Private Sub lst_Change()
+    If Not Form Is Nothing Then Form.QH_Change ma
+End Sub
+
+Private Sub lst_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
+    If Not Form Is Nothing Then Form.QH_DblClick ma
+End Sub
+
+Private Sub lst_MouseUp(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Not Form Is Nothing Then Form.QH_MouseUp ma, X
+End Sub
+
+Private Sub lst_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    If Not Form Is Nothing Then DC_CuonBat lst, Form
+End Sub
