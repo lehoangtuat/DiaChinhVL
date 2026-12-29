@@ -1,0 +1,736 @@
+'============================================================
+' modQHWeb - Dua ban do quy hoach (DGN) len trang Xem anh ve tinh
+'   DC_XuatQuyHoachWeb : chon 1 hay nhieu file DGN quy hoach -> doc ngam
+'       (khong mo len man hinh) -> doi VN-2000 sang WGS-84 -> ghi
+'       C:\DiaChinhVL\QuyHoach\web\<ten>.js  (lam 1 lan cho moi file QH)
+'   Xem: menu Xem anh ve tinh (DC_XemVeTinh) doc ds.js (danh sach) roi chi nap
+'       file nao trum vung to dang mo; tu may nay hoac may chu (ini QH_WEB, NAS).
+'   Mau lay theo mau phan tu (mau to cua shape neu co).
+'   Can: modVeTinh (DC_VTChuanBi, DC_VN2000SangWGS), modQuyHoach
+'        (QH_ChonFile), modFamisPol (FP_Tcvn3), modCauHinh, modMenuDC
+'============================================================
+Option Explicit
+
+Public Const QHW_THUMUC As String = "C:\DiaChinhVL\QuyHoach\web"
+Private Const QHW_MAXDINH As Long = 3000000      ' gioi han tong so dinh / 1 file
+Private Const QHW_BUOC As Double = 0.3           ' bo dinh cach dinh truoc < 0.3 m
+
+Private mBuf() As String, mN As Long
+Private mV As Collection, mK As Collection, mD As Collection, mT As Collection
+Private mSoDinh As Long, mNgoai As Long, mSoPT As Long
+Private mMinLa As Double, mMaxLa As Double, mMinLo As Double, mMaxLo As Double
+Private mMR As ModelReference
+Private mCT As Object                              ' ColorTable (neu doc duoc)
+Private mCTCach As Long                            ' 1 = GetColorAtIndex, 2 = GetColor, 0 = khong doc duoc
+Private mMau As Object                             ' cache: so mau -> "#rrggbb"
+
+'============================================================
+' LENH MENU
+'============================================================
+Public Sub DC_XuatQuyHoachWeb()
+    Dim ds As Collection, f As Variant, kq As String, dong As String, n As Long
+    Set ds = QH_ChonFile("Ch" & ChrW(7885) & "n file DGN ho" & ChrW(7863) & "c GML b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch " & ChrW(273) & ChrW(7875) & " " & ChrW(273) & ChrW(432) & "a l" & ChrW(234) & "n " & ChrW(7843) & "nh v" & ChrW(7879) & " tinh (ch" & ChrW(7885) & "n " & ChrW(273) & ChrW(432) & ChrW(7907) & "c nhi" & ChrW(7873) & "u file)", _
+             "DGN / GML (*.dgn;*.gml)|*.dgn;*.gml|All (*.*)|*.*", DC_DocCauHinh("QH_THUMUC", ""), True, True)
+    If ds.Count = 0 Then Exit Sub
+    DC_GhiCauHinh "QH_THUMUC", Left$(ds(1), InStrRev(ds(1), "\") - 1)
+    DC_VTChuanBi
+    For Each f In ds
+        dong = XuatMotFile(CStr(f))
+        kq = kq & dong & vbCrLf
+        If Left$(dong, 4) = "[OK]" Then n = n + 1
+    Next f
+    kq = kq & vbCrLf & "Kinh tuy" & ChrW(7871) & "n tr" & ChrW(7909) & "c: " & Format$(DC_KinhTuyenTruc(), "0.00##") & ChrW(176) & vbCrLf & _
+         "Th" & ChrW(432) & " m" & ChrW(7909) & "c: " & QHW_THUMUC & vbCrLf & _
+         IIf(Len(DC_DocCauHinh("QH_WEB", "")) > 0, "Nh" & ChrW(7899) & " ch" & ChrW(233) & "p c" & ChrW(7843) & " th" & ChrW(432) & " m" & ChrW(7909) & "c web l" & ChrW(234) & "n m" & ChrW(225) & "y ch" & ChrW(7911) & ": " & DC_DocCauHinh("QH_WEB", "") & vbCrLf, "") & vbCrLf & _
+         "M" & ChrW(7903) & " t" & ChrW(7901) & " b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " r" & ChrW(7891) & "i b" & ChrW(7845) & "m B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " > Xem quy ho" & ChrW(7841) & "ch tr" & ChrW(234) & "n " & ChrW(7843) & "nh v" & ChrW(7879) & " tinh."
+    DC_ThongBao kq, ChrW(272) & ChrW(432) & "a b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch l" & ChrW(234) & "n " & ChrW(7843) & "nh v" & ChrW(7879) & " tinh", IIf(n > 0, vbInformation, vbExclamation)
+End Sub
+
+'--- tra ve 1 dong ket qua
+Private Function XuatMotFile(ByVal path As String) As String
+    Dim df As DesignFile, oDf As Object, moNgam As Boolean, ten As String, js As String, out As String
+    If LCase$(Right$(path, 4)) = ".gml" Then XuatMotFile = XuatGml(path): Exit Function
+    ten = TenGon(path)
+    On Error Resume Next
+    If StrComp(path, ActiveDesignFile.FullName, vbTextCompare) = 0 Then
+        Set df = ActiveDesignFile
+    Else
+        Set df = OpenDesignFileForProgram(path, True)
+        moNgam = True
+    End If
+    If df Is Nothing Then
+        XuatMotFile = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file (" & Err.Description & ")"
+        Err.Clear
+        Exit Function
+    End If
+    Err.Clear
+    Set mMR = df.DefaultModelReference
+    Set mCT = Nothing
+    Set oDf = df
+    Set mCT = oDf.ExtractColorTable
+    Err.Clear
+    If mCT Is Nothing Then
+        Set oDf = ActiveDesignFile                   ' tam dung bang mau cua file dang mo
+        Set mCT = oDf.ExtractColorTable
+        Err.Clear
+    End If
+    On Error GoTo 0
+    DoCachDocMau
+    Set mMau = CreateObject("Scripting.Dictionary")
+    Set mV = New Collection: Set mK = New Collection: Set mD = New Collection: Set mT = New Collection
+    mSoDinh = 0: mNgoai = 0: mSoPT = 0
+    mMinLa = 90: mMaxLa = -90: mMinLo = 180: mMaxLo = -180
+
+    Dim ee As ElementEnumerator, esc As ElementScanCriteria      ' SUA 17/12: V8i khong co GraphicElements -> Scan
+    Set esc = New ElementScanCriteria
+    esc.ExcludeAllTypes
+    esc.IncludeType msdElementTypeLine
+    esc.IncludeType msdElementTypeLineString
+    esc.IncludeType msdElementTypeShape
+    esc.IncludeType msdElementTypeComplexString
+    esc.IncludeType msdElementTypeComplexShape
+    esc.IncludeType msdElementTypeText
+    esc.IncludeType msdElementTypeTextNode
+    esc.IncludeType msdElementTypeCellHeader
+    On Error Resume Next
+    Set ee = mMR.Scan(esc)
+    On Error GoTo 0
+    If Not ee Is Nothing Then
+        Do While ee.MoveNext
+            If mSoDinh > QHW_MAXDINH Then Exit Do
+            DocPhanTu ee.Current, 0
+        Loop
+    End If
+    If moNgam Then
+        On Error Resume Next
+        df.Close
+        On Error GoTo 0
+    End If
+    Set mMR = Nothing
+
+    If mV.Count + mK.Count + mD.Count = 0 Then
+        If mNgoai > 0 Then
+            XuatMotFile = "[L" & ChrW(7894) & "I] " & ten & ": t" & ChrW(7885) & "a " & ChrW(273) & ChrW(7897) & " kh" & ChrW(244) & "ng ph" & ChrW(7843) & "i VN-2000 (m" & ChrW(233) & "t) - " & mNgoai & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng b" & ChrW(7883) & " b" & ChrW(7887)
+        Else
+            XuatMotFile = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng c" & ChrW(243) & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng / v" & ChrW(249) & "ng n" & ChrW(224) & "o"
+        End If
+        Exit Function
+    End If
+
+    mN = 0: ReDim mBuf(0 To 1023)
+    ThemBuf "(window.QH=window.QH||[]).push({ten:'" & JsEsc(ten) & "',ct:" & IIf(mCTCach = 0, "0", "1") & ","
+    ThemBuf "b:[" & Num(mMinLa) & "," & Num(mMinLo) & "," & Num(mMaxLa) & "," & Num(mMaxLo) & "]," & vbLf
+    GhiDs "v", mV: GhiDs "k", mK: GhiDs "d", mD: GhiDs "t", mT
+    ThemBuf "});" & vbLf
+    js = Join(CatBuf(), "")
+    mN = 0: ReDim mBuf(0)
+
+    TaoThuMuc QHW_THUMUC
+    out = QHW_THUMUC & "\" & ten & ".js"
+    If Not GhiUtf8(out, js) Then
+        XuatMotFile = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng ghi " & ChrW(273) & ChrW(432) & ChrW(7907) & "c " & out
+        Exit Function
+    End If
+    GhiDanhSach
+    If Len(Dir$(QHW_THUMUC & "\maulop.js")) = 0 Then GhiUtf8 QHW_THUMUC & "\maulop.js", MauLopMacDinh()
+    XuatMotFile = "[OK] " & ten & ": " & mV.Count & " v" & ChrW(249) & "ng t" & ChrW(244) & ", " & mK.Count & " v" & ChrW(249) & "ng, " & mD.Count & " " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng, " & _
+                  mT.Count & " ch" & ChrW(7919) & " (" & Format$(Len(js) / 1048576#, "0.0") & " MB)"
+    XuatMotFile = XuatMotFile & IIf(mCTCach = 0, " - KH" & ChrW(212) & "NG " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c b" & ChrW(7843) & "ng m" & ChrW(224) & "u DGN (t" & ChrW(244) & " theo m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t)", " - b" & ChrW(7843) & "ng m" & ChrW(224) & "u DGN: " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c")
+    If mNgoai > 0 Then XuatMotFile = XuatMotFile & ", b" & ChrW(7887) & " " & mNgoai & " " & ChrW(273) & ChrW(7889) & "i t" & ChrW(432) & ChrW(7907) & "ng ngo" & ChrW(224) & "i VN-2000"
+    If mSoDinh > QHW_MAXDINH Then XuatMotFile = XuatMotFile & " - QU" & ChrW(193) & " NHI" & ChrW(7872) & "U " & ChrW(272) & ChrW(7880) & "NH, " & ChrW(273) & ChrW(227) & " c" & ChrW(7855) & "t b" & ChrW(7899) & "t"
+End Function
+
+Private Sub GhiDs(ByVal ten As String, ByVal ds As Collection)
+    Dim i As Long
+    ThemBuf ten & ":["
+    For i = 1 To ds.Count
+        If i > 1 Then ThemBuf "," & IIf(i Mod 20 = 0, vbLf, "")
+        ThemBuf ds(i)
+    Next i
+    ThemBuf "]," & vbLf
+End Sub
+
+'============================================================
+' NAP FILE GML (CSDL quy hoach chuan: QuyHoachSDDCapHuyen.gml, KhuChucNangCapHuyen.gml)
+'   moi vung co san ma loai dat (mucDichSuDungQH) -> trang web to theo mau chuan
+'============================================================
+Private Function XuatGml(ByVal path As String) As String
+    Dim txt As String, ten As String, p As Long, q As Long, blk As String, js As String, out As String
+    Dim ma As String, tenVung As String, ngoai As String, lo As String, k As Long, an As Boolean
+    Dim r As String, cx As Double, cy As Double, nv As Long, ktt As String, nOK As Long
+    ten = TenGml(path)
+    txt = DocUtf8(path)
+    If Len(txt) = 0 Then XuatGml = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c file": Exit Function
+    ' kinh tuyen truc tu srsRevert="VN2000_TVinh_3_105.5"
+    p = InStr(txt, "srsRevert=""")
+    If p > 0 Then
+        q = InStr(p + 11, txt, """")
+        ktt = Mid$(txt, p + 11, q - p - 11)
+        ktt = Mid$(ktt, InStrRev(ktt, "_") + 1)
+        If Val(ktt) > 100 And Val(ktt) < 112 Then DC_VTDatKTT Val(ktt) Else ktt = ""
+    End If
+    an = (InStr(txt, "<app:loaiKhuChucNang") > 0)
+    Set mV = New Collection: Set mK = New Collection: Set mD = New Collection: Set mT = New Collection
+    mSoDinh = 0: mNgoai = 0
+    mMinLa = 90: mMaxLa = -90: mMinLo = 180: mMaxLo = -180
+    p = InStr(txt, "<wfs:member>")
+    Do While p > 0
+        q = InStr(p, txt, "</wfs:member>")
+        If q = 0 Then Exit Do
+        blk = Mid$(txt, p, q - p)
+        p = InStr(q, txt, "<wfs:member>")
+        ma = UCase$(Trim$(GiaTriThe(blk, "mucDichSuDungQH")))
+        If Len(ma) = 0 Then ma = UCase$(Trim$(GiaTriThe(blk, "loaiKhuChucNangCapHuyen")))
+        tenVung = Trim$(GiaTriThe(blk, "tenVungQuyHoach"))
+        If Len(tenVung) = 0 Then tenVung = Trim$(GiaTriThe(blk, "tenKhuChucNang"))
+        k = InStr(blk, "<gml:exterior>")
+        If k > 0 Then
+            ngoai = PosListWgs(GiaTriThe(Mid$(blk, k), "gml:posList", True), cx, cy, nv)
+            If Len(ngoai) > 0 Then
+                lo = ""
+                k = InStr(blk, "<gml:interior>")
+                Do While k > 0
+                    r = PosListWgs(GiaTriThe(Mid$(blk, k), "gml:posList", True), 0, 0, 0)
+                    If Len(r) > 0 Then lo = lo & IIf(Len(lo) > 0, ",", "") & "[" & r & "]"
+                    k = InStr(k + 10, blk, "<gml:interior>")
+                Loop
+                mV.Add "['#e8e8e8',[" & ngoai & "],null,'" & JsEsc(ma) & "','" & JsEsc(tenVung) & "',[" & lo & "]]"
+                If Len(ma) > 0 And Not an Then mT.Add "[" & Num6(cx) & "," & Num6(cy) & ",'" & JsEsc(ma) & "']"
+                nOK = nOK + 1
+            End If
+        End If
+    Loop
+    If ktt <> "" Then DC_VTChuanBi                    ' tra lai KTT theo thiet lap
+    If nOK = 0 Then
+        XuatGml = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng c" & ChrW(243) & " v" & ChrW(249) & "ng n" & ChrW(224) & "o (ho" & ChrW(7863) & "c t" & ChrW(7885) & "a " & ChrW(273) & ChrW(7897) & " kh" & ChrW(244) & "ng ph" & ChrW(7843) & "i VN-2000)"
+        Exit Function
+    End If
+    mN = 0: ReDim mBuf(0 To 1023)
+    ThemBuf "(window.QH=window.QH||[]).push({ten:'" & JsEsc(ten) & "',ct:0,gml:1,an:" & IIf(an, "1", "0") & ","
+    ThemBuf "b:[" & Num(mMinLa) & "," & Num(mMinLo) & "," & Num(mMaxLa) & "," & Num(mMaxLo) & "]," & vbLf
+    GhiDs "v", mV: GhiDs "k", mK: GhiDs "d", mD: GhiDs "t", mT
+    ThemBuf "});" & vbLf
+    js = Join(CatBuf(), "")
+    mN = 0: ReDim mBuf(0)
+    TaoThuMuc QHW_THUMUC
+    out = QHW_THUMUC & "\" & ten & ".js"
+    If Not GhiUtf8(out, js) Then XuatGml = "[L" & ChrW(7894) & "I] " & ten & ": kh" & ChrW(244) & "ng ghi " & ChrW(273) & ChrW(432) & ChrW(7907) & "c " & out: Exit Function
+    GhiDanhSach
+    If Len(Dir$(QHW_THUMUC & "\maulop.js")) = 0 Then GhiUtf8 QHW_THUMUC & "\maulop.js", MauLopMacDinh()
+    XuatGml = "[OK] " & ten & " (GML): " & nOK & " v" & ChrW(249) & "ng c" & ChrW(243) & " m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t" & IIf(an, " - l" & ChrW(7899) & "p khu ch" & ChrW(7913) & "c n" & ChrW(259) & "ng, m" & ChrW(7863) & "c " & ChrW(273) & ChrW(7883) & "nh t" & ChrW(7855) & "t", "") & _
+              " (" & Format$(Len(js) / 1048576#, "0.0") & " MB)" & IIf(ktt <> "", ", KTT " & ktt, "")
+    If mNgoai > 0 Then XuatGml = XuatGml & ", b" & ChrW(7887) & " " & mNgoai & " v" & ChrW(249) & "ng ngo" & ChrW(224) & "i VN-2000"
+End Function
+
+' Ten file GML giong nhau o moi huyen -> them ten thu muc huyen:
+'   ...\CauKe\QH2030\QuyHoachSDDCapHuyen.gml -> CauKe_QuyHoachSDDCapHuyen
+Private Function TenGml(ByVal path As String) As String
+    Dim a() As String, n As Long, thu As String
+    a = Split(path, "\")
+    n = UBound(a)
+    If n >= 1 Then thu = a(n - 1)
+    If n >= 2 Then
+        If UCase$(Left$(thu, 2)) = "QH" Or IsNumeric(thu) Then thu = a(n - 2)
+    End If
+    If Len(thu) > 0 Then TenGml = TenGon(thu & "_" & a(n)) Else TenGml = TenGon(path)
+End Function
+
+' Noi dung the <app:ten>...</app:ten> (coTen = True: ten da gom tien to)
+Private Function GiaTriThe(ByVal s As String, ByVal ten As String, Optional ByVal coTen As Boolean = False) As String
+    Dim a As Long, b As Long, mo As String
+    If Not coTen Then ten = "app:" & ten
+    mo = "<" & ten & ">"
+    a = InStr(s, mo)
+    If a = 0 Then Exit Function
+    a = a + Len(mo)
+    b = InStr(a, s, "</" & ten & ">")
+    If b = 0 Then Exit Function
+    GiaTriThe = Replace(Replace(Replace(Mid$(s, a, b - a), "&amp;", "&"), "&lt;", "<"), "&gt;", ">")
+End Function
+
+' "E N E N ..." (VN-2000) -> "la,lo,la,lo" (WGS-84); cx,cy = tam (trung binh dinh)
+Private Function PosListWgs(ByVal s As String, ByRef cx As Double, ByRef cy As Double, ByRef nv As Long) As String
+    Dim a() As String, i As Long, la As Double, lo As Double, kq As String, n As Long, sx As Double, sy As Double
+    s = Trim$(Replace(Replace(Replace(s, vbCr, " "), vbLf, " "), vbTab, " "))
+    Do While InStr(s, "  ") > 0: s = Replace(s, "  ", " "): Loop
+    If Len(s) = 0 Then Exit Function
+    a = Split(s, " ")
+    For i = 0 To UBound(a) - 1 Step 2
+        If Not DC_VN2000SangWGS(Val(a(i)), Val(a(i + 1)), la, lo) Then mNgoai = mNgoai + 1: Exit Function
+        If la < mMinLa Then mMinLa = la
+        If la > mMaxLa Then mMaxLa = la
+        If lo < mMinLo Then mMinLo = lo
+        If lo > mMaxLo Then mMaxLo = lo
+        If n > 0 Then kq = kq & ","
+        kq = kq & Num6(la) & "," & Num6(lo)
+        sx = sx + la: sy = sy + lo: n = n + 1
+    Next i
+    If n < 3 Then Exit Function
+    cx = sx / n: cy = sy / n: nv = n
+    mSoDinh = mSoDinh + n
+    PosListWgs = kq
+End Function
+
+Private Function DocUtf8(ByVal path As String) As String
+    Dim st As Object
+    On Error GoTo Loi
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile path
+    DocUtf8 = st.ReadText(-1)
+    st.Close
+    Exit Function
+Loi:
+    Err.Clear
+End Function
+
+'============================================================
+' DOC PHAN TU
+'============================================================
+Private Sub DocPhanTu(ByVal el As Element, ByVal sau As Long)
+    Dim subs As ElementEnumerator, t As Long, dsDinh As String, mau As String, fc As String, ci As Long
+    If sau > 20 Then Exit Sub
+    On Error Resume Next
+    t = el.Type
+    Select Case t
+    Case 17                                   ' text
+        ThemChu el
+        Exit Sub
+    Case 7, 2                                 ' text node, cell
+        Set subs = el.AsComplexElement.GetSubElements
+        If Not subs Is Nothing Then
+            Do While subs.MoveNext
+                DocPhanTu subs.Current, sau + 1
+            Loop
+        End If
+        Exit Sub
+    Case 3, 4, 6, 12, 14                      ' line, line string, shape, complex string, complex shape
+        ' tiep tuc ben duoi
+    Case Else
+        Exit Sub
+    End Select
+    Err.Clear
+    On Error GoTo 0
+
+    dsDinh = LayDinh(el)
+    If Len(dsDinh) = 0 Then Exit Sub
+    mau = MauHex(MauPhanTu(el))
+    mSoPT = mSoPT + 1
+    If t = 6 Or t = 14 Then
+        fc = MauTo(el, ci)
+        If Len(fc) > 0 Then
+            mV.Add "['" & fc & "',[" & dsDinh & "]," & ci & "]"
+        Else
+            mK.Add "['" & mau & "',[" & dsDinh & "]]"
+        End If
+    Else
+        mD.Add "['" & mau & "',[" & dsDinh & "]]"
+    End If
+End Sub
+
+'--- chuoi "la,lo,la,lo,..." (WGS-84); "" neu < 2 dinh hoac ngoai VN-2000
+Private Function LayDinh(ByVal el As Element) As String
+    Dim pts() As Point3d, subs As ElementEnumerator, s As String, ok As Boolean
+    Dim n As Long, px As Double, py As Double, coTruoc As Boolean
+    On Error Resume Next
+    If el.IsComplexElement Then
+        Set subs = el.AsComplexElement.GetSubElements
+        Do While subs.MoveNext
+            If subs.Current.IsVertexList Then
+                Err.Clear
+                pts = subs.Current.AsVertexList.GetVertices
+                If Err.Number = 0 Then
+                    If Not NoiDinh(pts, s, n, px, py, coTruoc) Then GoTo NgoaiVN
+                End If
+            End If
+        Loop
+    Else
+        If Not el.IsVertexList Then Exit Function
+        Err.Clear
+        pts = el.AsVertexList.GetVertices
+        If Err.Number <> 0 Then Exit Function
+        If Not NoiDinh(pts, s, n, px, py, coTruoc) Then GoTo NgoaiVN
+    End If
+    On Error GoTo 0
+    If n < 2 Then Exit Function
+    mSoDinh = mSoDinh + n
+    LayDinh = s
+    Exit Function
+NgoaiVN:
+    mNgoai = mNgoai + 1
+End Function
+
+Private Function NoiDinh(pts() As Point3d, ByRef s As String, ByRef n As Long, _
+                         ByRef px As Double, ByRef py As Double, ByRef coTruoc As Boolean) As Boolean
+    Dim i As Long, la As Double, lo As Double, cuoi As Long
+    cuoi = UBound(pts)
+    For i = LBound(pts) To cuoi
+        If coTruoc And i < cuoi Then
+            If Abs(pts(i).X - px) < QHW_BUOC And Abs(pts(i).Y - py) < QHW_BUOC Then GoTo TiepDinh
+        End If
+        If Not DC_VN2000SangWGS(pts(i).X, pts(i).Y, la, lo) Then Exit Function
+        If la < mMinLa Then mMinLa = la
+        If la > mMaxLa Then mMaxLa = la
+        If lo < mMinLo Then mMinLo = lo
+        If lo > mMaxLo Then mMaxLo = lo
+        If n > 0 Then s = s & ","
+        s = s & Num6(la) & "," & Num6(lo)
+        n = n + 1
+        px = pts(i).X: py = pts(i).Y: coTruoc = True
+TiepDinh:
+    Next i
+    NoiDinh = True
+End Function
+
+Private Sub ThemChu(ByVal el As Element)
+    Dim s As String, o As Point3d, la As Double, lo As Double
+    On Error Resume Next
+    s = el.AsTextElement.Text
+    o = el.AsTextElement.Origin
+    If Err.Number <> 0 Then Exit Sub
+    On Error GoTo 0
+    s = Trim$(DoiTcvn3(s))
+    If Len(s) = 0 Or Len(s) > 40 Then Exit Sub
+    If Not DC_VN2000SangWGS(o.X, o.Y, la, lo) Then Exit Sub
+    mT.Add "[" & Num6(la) & "," & Num6(lo) & ",'" & JsEsc(s) & "']"
+End Sub
+
+' Chu font TCVN3 (moi ky tu < 256, co ky tu > 127) -> Unicode
+Private Function DoiTcvn3(ByVal s As String) As String
+    Dim i As Long, c As Long, coCao As Boolean, b() As Byte
+    DoiTcvn3 = s
+    For i = 1 To Len(s)
+        c = AscW(Mid$(s, i, 1)) And &HFFFF&
+        If c > 255 Then Exit Function
+        If c > 127 Then coCao = True
+    Next i
+    If Not coCao Then Exit Function
+    ReDim b(0 To Len(s) - 1)
+    For i = 1 To Len(s)
+        b(i - 1) = AscW(Mid$(s, i, 1)) And &HFF&
+    Next i
+    On Error Resume Next
+    DoiTcvn3 = FP_Tcvn3(b)
+    If Err.Number <> 0 Then DoiTcvn3 = s
+End Function
+
+'============================================================
+' MAU
+'============================================================
+Private Function MauPhanTu(ByVal el As Element) As Long
+    Dim c As Long, lv As Object
+    On Error Resume Next
+    c = el.Color
+    If c < 0 Then
+        Set lv = el.Level
+        c = lv.ElementColor                          ' ByLevel / ByCell
+    End If
+    If c < 0 Then c = 0
+    MauPhanTu = c
+End Function
+
+' Mau to cua shape; "" = khong to
+Private Function MauTo(ByVal el As Element, ByRef ci As Long) As String
+    Dim c As Long, ce As Object
+    On Error Resume Next
+    c = -1
+    Set ce = el.AsClosedElement
+    c = ce.FillColor
+    If Err.Number <> 0 Then Exit Function
+    If c < 0 Then Exit Function
+    ci = c
+    MauTo = MauHex(c)
+End Function
+
+Private Function MauHex(ByVal c As Long) As String
+    Dim rgb As Long, k As String, om As Object
+    k = CStr(c)
+    If mMau.Exists(k) Then MauHex = mMau(k): Exit Function
+    rgb = -1
+    On Error Resume Next
+    If c > 255 Then
+        Set om = mMR
+        rgb = om.InternalColorToRGBColor(c)
+    End If
+    If rgb < 0 Then rgb = MauBang(c And 255)
+    Err.Clear
+    On Error GoTo 0
+    If rgb < 0 Then rgb = MauMacDinh(c And 255)
+    MauHex = "#" & Hex2(rgb And &HFF&) & Hex2((rgb \ &H100&) And &HFF&) & Hex2((rgb \ &H10000) And &HFF&)
+    mMau(k) = MauHex
+End Function
+
+' Thu cac ten ham cua ColorTable (khac nhau giua cac ban)
+Private Sub DoCachDocMau()
+    Dim v As Long
+    mCTCach = 0
+    If mCT Is Nothing Then Exit Sub
+    On Error Resume Next
+    Err.Clear
+    v = mCT.GetColorAtIndex(3)
+    If Err.Number = 0 Then mCTCach = 1: Exit Sub
+    Err.Clear
+    v = mCT.GetColor(3)
+    If Err.Number = 0 Then mCTCach = 2: Exit Sub
+    Err.Clear
+End Sub
+
+Private Function MauBang(ByVal i As Long) As Long
+    MauBang = -1
+    On Error Resume Next
+    If mCTCach = 1 Then MauBang = mCT.GetColorAtIndex(i)
+    If mCTCach = 2 Then MauBang = mCT.GetColor(i)
+    If Err.Number <> 0 Then MauBang = -1
+    Err.Clear
+End Function
+
+' Bang mau tam (khi khong doc duoc bang mau cua file): 0..7 nhu MicroStation
+Private Function MauMacDinh(ByVal i As Long) As Long
+    Select Case i
+    Case 0: MauMacDinh = RGB(255, 255, 255)
+    Case 1: MauMacDinh = RGB(0, 0, 255)
+    Case 2: MauMacDinh = RGB(0, 255, 0)
+    Case 3: MauMacDinh = RGB(255, 0, 0)
+    Case 4: MauMacDinh = RGB(255, 255, 0)
+    Case 5: MauMacDinh = RGB(255, 0, 255)
+    Case 6: MauMacDinh = RGB(255, 127, 0)
+    Case 7: MauMacDinh = RGB(0, 255, 255)
+    Case Else: MauMacDinh = RGB((i * 53) Mod 256, (i * 97) Mod 256, (i * 151) Mod 256)
+    End Select
+End Function
+
+Private Function Hex2(ByVal v As Long) As String
+    Hex2 = Right$("0" & Hex$(v), 2)
+End Function
+
+'============================================================
+' PHAN JS CHO TRANG XEM VE TINH (goi tu modVeTinh.DC_XemVeTinh)
+'============================================================
+' Dia chi chua cac file QH: ini QH_WEB (vd http://192.168.1.20/quyhoach - NAS Synology)
+'   trong = thu muc may minh C:\DiaChinhVL\QuyHoach\web (duong dan tuong doi voi trang)
+Public Function QHW_DiaChi() As String
+    Dim s As String
+    s = Trim$(DC_DocCauHinh("QH_WEB", ""))
+    If Len(s) = 0 Then s = "QuyHoach/web"
+    If Right$(s, 1) = "/" Or Right$(s, 1) = "\" Then s = Left$(s, Len(s) - 1)
+    QHW_DiaChi = Replace(s, "\", "/")
+End Function
+
+' The script nap danh sach ds.js (ten file + khung toa do) tu may minh hoac may chu
+Public Function QHW_TheScript() As String
+    Dim b As String
+    b = QHW_DiaChi()
+    QHW_TheScript = "<script>var QHB='" & JsEsc(b) & "/';</script><script src=""" & b & "/ds.js?" & Format$(Now, "yyyymmddhhnnss") & """></script>" & _
+                    "<script src=""" & b & "/maulop.js?" & Format$(Now, "yyyymmddhhnnss") & """></script>"
+End Function
+
+' JS: nap cac file QH trum vung to -> them lop vao ban do; can bien map va lc (L.control.layers)
+Public Function QHW_JsLop(ByVal minLa As String, ByVal minLo As String, _
+                          ByVal maxLa As String, ByVal maxLo As String) As String
+    Dim s As String
+    s = s & "var qhGml=0,qhDgn=[],QH=window.QH=[],QHDS=window.QHDS||[],qhP=[],qhOp=1,mb=L.latLngBounds([[" & minLa & "," & minLo & "],[" & maxLa & "," & maxLo & "]]).pad(0.3);" & vbLf
+    s = s & "map.createPane('qh').style.zIndex=350;var rd=L.canvas({pane:'qh',padding:0.3});" & vbLf
+    s = s & "var LD={LUA:['FFFF64','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng l" & ChrW(250) & "a'],LUC:['FFFF64','" & ChrW(272) & ChrW(7845) & "t chuy" & ChrW(234) & "n tr" & ChrW(7891) & "ng l" & ChrW(250) & "a n" & ChrW(432) & ChrW(7899) & "c'],LUK:['FFFF96','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng l" & ChrW(250) & "a n" & ChrW(432) & ChrW(7899) & "c c" & ChrW(242) & "n l" & ChrW(7841) & "i'],LUN:['FFFFB4','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng l" & ChrW(250) & "a n" & ChrW(432) & ChrW(417) & "ng']," & vbLf
+    s = s & "HNK:['FFF0B4','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(224) & "ng n" & ChrW(259) & "m kh" & ChrW(225) & "c'],BHK:['FFF0B4','" & ChrW(272) & ChrW(7845) & "t b" & ChrW(7857) & "ng tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(224) & "ng n" & ChrW(259) & "m kh" & ChrW(225) & "c'],NHK:['FFF0B4','" & ChrW(272) & ChrW(7845) & "t n" & ChrW(432) & ChrW(417) & "ng r" & ChrW(7851) & "y tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(224) & "ng n" & ChrW(259) & "m kh" & ChrW(225) & "c'],CHN:['FFF0B4','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y h" & ChrW(224) & "ng n" & ChrW(259) & "m']," & vbLf
+    s = s & "CLN:['FFD2A0','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7891) & "ng c" & ChrW(226) & "y l" & ChrW(226) & "u n" & ChrW(259) & "m'],RSX:['B4FFB4','" & ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng s" & ChrW(7843) & "n xu" & ChrW(7845) & "t'],RPH:['6EFF64','" & ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng ph" & ChrW(242) & "ng h" & ChrW(7897) & "'],RDD:['6EFF64','" & ChrW(272) & ChrW(7845) & "t r" & ChrW(7915) & "ng " & ChrW(273) & ChrW(7863) & "c d" & ChrW(7909) & "ng']," & vbLf
+    s = s & "NTS:['AAFFFF','" & ChrW(272) & ChrW(7845) & "t nu" & ChrW(244) & "i tr" & ChrW(7891) & "ng th" & ChrW(7911) & "y s" & ChrW(7843) & "n'],LMU:['82FFFF','" & ChrW(272) & ChrW(7845) & "t l" & ChrW(224) & "m mu" & ChrW(7889) & "i'],NKH:['F5FFB4','" & ChrW(272) & ChrW(7845) & "t n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c']," & vbLf
+    s = s & "ONT:['FFD0FF','" & ChrW(272) & ChrW(7845) & "t " & ChrW(7903) & " t" & ChrW(7841) & "i n" & ChrW(244) & "ng th" & ChrW(244) & "n'],ODT:['FFA0FF','" & ChrW(272) & ChrW(7845) & "t " & ChrW(7903) & " t" & ChrW(7841) & "i " & ChrW(273) & ChrW(244) & " th" & ChrW(7883) & "'],TSC:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng tr" & ChrW(7909) & " s" & ChrW(7903) & " c" & ChrW(417) & " quan'],TSK:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t tr" & ChrW(7909) & " s" & ChrW(7903) & " t" & ChrW(7893) & " ch" & ChrW(7913) & "c kh" & ChrW(225) & "c']," & vbLf
+    s = s & "CQP:['FF6450','" & ChrW(272) & ChrW(7845) & "t qu" & ChrW(7889) & "c ph" & ChrW(242) & "ng'],CAN:['FF5046','" & ChrW(272) & ChrW(7845) & "t an ninh'],DSN:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng c" & ChrW(244) & "ng tr" & ChrW(236) & "nh s" & ChrW(7921) & " nghi" & ChrW(7879) & "p'],DTS:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng tr" & ChrW(7909) & " s" & ChrW(7903) & " c" & ChrW(7911) & "a t" & ChrW(7893) & " ch" & ChrW(7913) & "c s" & ChrW(7921) & " nghi" & ChrW(7879) & "p'],DVH:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " v" & ChrW(259) & "n h" & ChrW(243) & "a']," & vbLf
+    s = s & "DYT:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " y t" & ChrW(7871) & "'],DGD:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " gi" & ChrW(225) & "o d" & ChrW(7909) & "c v" & ChrW(224) & " " & ChrW(273) & ChrW(224) & "o t" & ChrW(7841) & "o'],DTT:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " th" & ChrW(7875) & " d" & ChrW(7909) & "c th" & ChrW(7875) & " thao'],DKH:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " khoa h" & ChrW(7885) & "c c" & ChrW(244) & "ng ngh" & ChrW(7879) & "']," & vbLf
+    s = s & "DXH:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " d" & ChrW(7883) & "ch v" & ChrW(7909) & " x" & ChrW(227) & " h" & ChrW(7897) & "i'],DNG:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " ngo" & ChrW(7841) & "i giao'],DSK:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh s" & ChrW(7921) & " nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c']," & vbLf
+    s = s & "SKK:['FFA0B4','" & ChrW(272) & ChrW(7845) & "t khu c" & ChrW(244) & "ng nghi" & ChrW(7879) & "p'],SKN:['FFA0B4','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(7909) & "m c" & ChrW(244) & "ng nghi" & ChrW(7879) & "p'],SKT:['FFA0B4','" & ChrW(272) & ChrW(7845) & "t khu ch" & ChrW(7871) & " xu" & ChrW(7845) & "t'],TMD:['FFA0AA','" & ChrW(272) & ChrW(7845) & "t th" & ChrW(432) & ChrW(417) & "ng m" & ChrW(7841) & "i, d" & ChrW(7883) & "ch v" & ChrW(7909) & "']," & vbLf
+    s = s & "SKC:['FFA0B4','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " s" & ChrW(7843) & "n xu" & ChrW(7845) & "t phi n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p'],SKS:['CDAA6E','" & ChrW(272) & ChrW(7845) & "t cho ho" & ChrW(7841) & "t " & ChrW(273) & ChrW(7897) & "ng kho" & ChrW(225) & "ng s" & ChrW(7843) & "n'],SKX:['CDAA6E','" & ChrW(272) & ChrW(7845) & "t s" & ChrW(7843) & "n xu" & ChrW(7845) & "t v" & ChrW(7853) & "t li" & ChrW(7879) & "u x" & ChrW(226) & "y d" & ChrW(7921) & "ng']," & vbLf
+    s = s & "CCC:['FFAA32','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng c" & ChrW(7897) & "ng'],DGT:['FFAA32','" & ChrW(272) & ChrW(7845) & "t giao th" & ChrW(244) & "ng'],DTL:['AAFFFF','" & ChrW(272) & ChrW(7845) & "t th" & ChrW(7911) & "y l" & ChrW(7907) & "i'],DNL:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh n" & ChrW(259) & "ng l" & ChrW(432) & ChrW(7907) & "ng']," & vbLf
+    s = s & "DBV:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh b" & ChrW(432) & "u ch" & ChrW(237) & "nh vi" & ChrW(7877) & "n th" & ChrW(244) & "ng'],DKG:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t x" & ChrW(226) & "y d" & ChrW(7921) & "ng kho d" & ChrW(7921) & " tr" & ChrW(7919) & " qu" & ChrW(7889) & "c gia'],DDT:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(243) & " di t" & ChrW(237) & "ch l" & ChrW(7883) & "ch s" & ChrW(7917) & " - v" & ChrW(259) & "n h" & ChrW(243) & "a']," & vbLf
+    s = s & "DDL:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(243) & " danh lam th" & ChrW(7855) & "ng c" & ChrW(7843) & "nh'],DRA:['CDAA6E','" & ChrW(272) & ChrW(7845) & "t b" & ChrW(227) & "i th" & ChrW(7843) & "i, x" & ChrW(7917) & " l" & ChrW(253) & " ch" & ChrW(7845) & "t th" & ChrW(7843) & "i'],DCH:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t ch" & ChrW(7907) & "'],DSH:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t sinh ho" & ChrW(7841) & "t c" & ChrW(7897) & "ng " & ChrW(273) & ChrW(7891) & "ng']," & vbLf
+    s = s & "DKV:['64FFAA','" & ChrW(272) & ChrW(7845) & "t khu vui ch" & ChrW(417) & "i, gi" & ChrW(7843) & "i tr" & ChrW(237) & " c" & ChrW(244) & "ng c" & ChrW(7897) & "ng'],DCK:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(244) & "ng tr" & ChrW(236) & "nh c" & ChrW(244) & "ng c" & ChrW(7897) & "ng kh" & ChrW(225) & "c'],TON:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " t" & ChrW(244) & "n gi" & ChrW(225) & "o'],TIN:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(417) & " s" & ChrW(7903) & " t" & ChrW(237) & "n ng" & ChrW(432) & ChrW(7905) & "ng']," & vbLf
+    s = s & "NTD:['D2D2D2','" & ChrW(272) & ChrW(7845) & "t ngh" & ChrW(297) & "a trang, nh" & ChrW(224) & " tang l" & ChrW(7877) & ", h" & ChrW(7887) & "a t" & ChrW(225) & "ng'],SON:['A0FFFF','" & ChrW(272) & ChrW(7845) & "t s" & ChrW(244) & "ng, ng" & ChrW(242) & "i, k" & ChrW(234) & "nh, r" & ChrW(7841) & "ch, su" & ChrW(7889) & "i'],MNC:['B4FFFF','" & ChrW(272) & ChrW(7845) & "t c" & ChrW(243) & " m" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c chuy" & ChrW(234) & "n d" & ChrW(249) & "ng']," & vbLf
+    s = s & "PNK:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t phi n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p kh" & ChrW(225) & "c'],CSD:['FFFFFE','" & ChrW(272) & ChrW(7845) & "t ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng'],MVK:['FFAAA0','" & ChrW(272) & ChrW(7845) & "t m" & ChrW(7863) & "t n" & ChrW(432) & ChrW(7899) & "c ven bi" & ChrW(7875) & "n'],NNP:['FFFF64','" & ChrW(272) & ChrW(7845) & "t n" & ChrW(244) & "ng nghi" & ChrW(7879) & "p'],BCS:['FFFFFE','" & ChrW(272) & ChrW(7845) & "t b" & ChrW(7857) & "ng ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng'],DCS:['E6E6C8','" & ChrW(272) & ChrW(7845) & "t " & ChrW(273) & ChrW(7891) & "i n" & ChrW(250) & "i ch" & ChrW(432) & "a s" & ChrW(7917) & " d" & ChrW(7909) & "ng'],NCS:['E6E6C8','N" & ChrW(250) & "i " & ChrW(273) & ChrW(225) & " kh" & ChrW(244) & "ng c" & ChrW(243) & " r" & ChrW(7915) & "ng c" & ChrW(226) & "y']," & vbLf
+    s = s & "OTC:['FFD0FF','" & ChrW(272) & ChrW(7845) & "t " & ChrW(7903) & "']};" & vbLf
+    s = s & "(function(){var m=window.QHMAU||{};Object.keys(m).forEach(function(k){var c=String(m[k]).replace('#','');if(LD[k])LD[k][0]=c;else LD[k]=[c,k]})})();" & vbLf
+    s = s & "var QHDGN=window.QHDGN||{};" & vbLf
+    s = s & "function qma(s){var m=String(s).toUpperCase().match(/[A-Z]{3}/g);if(!m)return null;for(var i=0;i<m.length;i++)if(LD[m[i]])return m[i];return null}" & vbLf
+    s = s & "function qll(a){var r=[];for(var i=0;i<a.length;i+=2)r.push([a[i],a[i+1]]);return r}" & vbLf
+    s = s & "function qin(p,r){var c=false;for(var i=0,j=r.length-1;i<r.length;j=i++){var a=r[i],b=r[j];if(((a[1]>p[1])!=(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}" & vbLf
+    s = s & "function qve(q){var G=0.002,idx={},g=L.layerGroup(),gd=L.layerGroup(),gt=L.layerGroup(),ds=[],nMa=0,ct=q.ct!==0;" & vbLf
+    s = s & " q.t.forEach(function(o){var k=Math.floor(o[0]/G)+'_'+Math.floor(o[1]/G);(idx[k]=idx[k]||[]).push(o)});" & vbLf
+    s = s & " function tim(r,bb){var kq=[];for(var i=Math.floor(bb[0]/G);i<=Math.floor(bb[1]/G);i++)for(var j=Math.floor(bb[2]/G);j<=Math.floor(bb[3]/G);j++)(idx[i+'_'+j]||[]).forEach(function(o){if(qin([o[0],o[1]],r))kq.push(o)});return kq}" & vbLf
+    s = s & " function them(o,to){var r=qll(o[1]),bb=[1e9,-1e9,1e9,-1e9];r.forEach(function(p){bb[0]=Math.min(bb[0],p[0]);bb[1]=Math.max(bb[1],p[0]);bb[2]=Math.min(bb[2],p[1]);bb[3]=Math.max(bb[3],p[1])});" & vbLf
+    s = s & "  ds.push({r:r,bb:bb,to:to,mau:o[0],ci:o[2],ma0:o[3],tv:o[4],lo:o[5],s:(bb[1]-bb[0])*(bb[3]-bb[2])})}" & vbLf
+    s = s & " q.v.forEach(function(o){them(o,true)});q.k.forEach(function(o){them(o,false)});" & vbLf
+    s = s & " ds.sort(function(a,b){return a.s-b.s});" & vbLf
+    s = s & " ds.forEach(function(d){var t=(d.s<4e-4&&!q.gml)?tim(d.r,d.bb):[],ma=null,cac={};t.forEach(function(x){var m=qma(x[2]);if(m&&!x.u){cac[m]=1;if(!ma)ma=m}});" & vbLf
+    s = s & "  if(Object.keys(cac).length>2)ma=null;if(ma){nMa++;t.forEach(function(x){if(qma(x[2])==ma)x.u=1})}d.t=t;d.ma=ma});" & vbLf
+    s = s & " var hoc={};ds.forEach(function(d){if(d.ma&&d.to){var h=hoc[d.mau]=hoc[d.mau]||{};h[d.ma]=(h[d.ma]||0)+1}});" & vbLf
+    s = s & " var map2={};Object.keys(hoc).forEach(function(c){var h=hoc[c],tg=0,best=null;Object.keys(h).forEach(function(m){tg+=h[m];if(!best||h[m]>h[best])best=m});if(h[best]>=3&&h[best]>=0.6*tg)map2[c]=best});" & vbLf
+    s = s & " ds.forEach(function(d){var c=d.ci!=null?QHDGN[d.ci]:null;if(d.ma0){if(LD[d.ma0]){d.ma=d.ma0;d.cf=1;nMa++}else{d.ma=null;d.kn=d.ma0}}else if(c&&LD[c]&&!d.ma){d.ma=c;d.cf=1}else if(!d.ma&&d.to&&!ct&&map2[d.mau]){d.ma=map2[d.mau];d.hoc=1}});" & vbLf
+    s = s & " ds.reverse();" & vbLf
+    s = s & " ds.forEach(function(d){var t=d.t,ma=d.ma;" & vbLf
+    s = s & "  var mau=(ct&&d.to&&!d.cf)?d.mau:(ma?'#'+LD[ma][0]:'#e8e8e8'),fill=!!ma||(d.to&&ct);" & vbLf
+    s = s & "  var vr=d.lo&&d.lo.length?[d.r].concat(d.lo.map(qll)):d.r;var p=L.polygon(vr,d.kn?{renderer:rd,color:'#0050ff',weight:1.2,fill:false}:{renderer:rd,color:'#555',weight:0.4,fillColor:mau,fillOpacity:qhOp,fill:fill});" & vbLf
+    s = s & "  p.bindPopup(function(){return '<b>'+(ma?LD[ma][1]+' ('+ma+')'+(d.hoc?' *':''):(d.kn||'Quy ho" & ChrW(7841) & "ch'))+'</b>'+(d.tv?'<br>'+d.tv:'')+'<br><small>'+q.ten+(d.ci!=null?' &middot; m" & ChrW(224) & "u DGN: '+d.ci:'')+(t.length?' &middot; '+t.slice(0,6).map(function(x){return x[2]}).join(', '):'')+'</small>'});" & vbLf
+    s = s & "  p.addTo(g);if(fill)qhP.push(p)});" & vbLf
+    s = s & " q.d.forEach(function(o){L.polyline(qll(o[1]),{renderer:rd,color:o[0],weight:1,interactive:false}).addTo(gd)});" & vbLf
+    s = s & " var hien=!q.an&&!(qhGml&&!q.gml);if(q.gml&&!q.an){qhGml=1;qhDgn.forEach(function(x){map.removeLayer(x)})}if(!q.gml)qhDgn.push(g);if(hien){g.addTo(map);[window.gD,window.gP].forEach(function(G){if(G)G.eachLayer(function(l){l.setStyle&&l.setStyle({color:'#000000',weight:1.5})})})}lc.addOverlay(g,'QH:"
+    s = s & " '+q.ten);if(!q.an)lc.addOverlay(gt,'QH t" & ChrW(234) & "n lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t: '+q.ten);lc.addOverlay(gd,'QH " & ChrW(273) & ChrW(432) & ChrW(7901) & "ng n" & ChrW(233) & "t (giao th" & ChrW(244) & "ng, ranh...)');" & vbLf
+    s = s & " var gtTat=false;gt.on('remove',function(){if(map.getZoom()>=17)gtTat=true});gt.on('add',function(){gtTat=false});" & vbLf
+    s = s & " function zc(){if(q.an)return;if(map.getZoom()>=17&&map.hasLayer(g)&&!gtTat){var b=map.getBounds().pad(0.2);gt.clearLayers();q.t.forEach(function(o){if(!b.contains([o[0],o[1]]))return;var m=qma(o[2]);if(m)L.marker([o[0],o[1]],{interactive:false,icon:L.divIcon({className:'qht',html:LD[m][1],iconSize:"
+    s = s & "null})}).addTo(gt)});if(!map.hasLayer(gt))gt.addTo(map)}else if(map.getZoom()<17&&map.hasLayer(gt)){map.removeLayer(gt);gtTat=false}}map.on('moveend',zc);zc();" & vbLf
+    s = s & " qt(nMa||q.an?'':'<i>Kh" & ChrW(244) & "ng nh" & ChrW(7853) & "n ra m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t trong '+q.ten+' (t" & ChrW(244) & " theo m" & ChrW(224) & "u DGN)</i>');}" & vbLf
+    s = s & "function qt(m){var e=document.getElementById('qhtt');if(e)e.innerHTML=m}" & vbLf
+    s = s & "var qcan=QHDS.filter(function(d){return L.latLngBounds([[d.b[0],d.b[1]],[d.b[2],d.b[3]]]).intersects(mb)});" & vbLf
+    s = s & "document.getElementById('info').insertAdjacentHTML('beforeend',' &middot; <span id=qhtt></span>');" & vbLf
+    s = s & "if(!window.QHDS)qt('<i>Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c danh s" & ChrW(225) & "ch quy ho" & ChrW(7841) & "ch t" & ChrW(7841) & "i '+QHB+'</i>');" & vbLf
+    s = s & "else if(!qcan.length)qt('<i>Ch" & ChrW(432) & "a c" & ChrW(243) & " b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch tr" & ChrW(249) & "m t" & ChrW(7901) & " n" & ChrW(224) & "y</i>');" & vbLf
+    s = s & "else{qt('" & ChrW(272) & "ang t" & ChrW(7843) & "i quy ho" & ChrW(7841) & "ch...');var qc=L.control({position:'bottomleft'});qc.onAdd=function(){var d=L.DomUtil.create('div','qhc');" & vbLf
+    s = s & "d.innerHTML='" & ChrW(272) & ChrW(7897) & " m" & ChrW(7901) & " quy ho" & ChrW(7841) & "ch: <input type=range min=0 max=100 value=100 style=""width:110px;vertical-align:middle"">';" & vbLf
+    s = s & "L.DomEvent.disableClickPropagation(d);d.querySelector('input').oninput=function(){qhOp=this.value/100;qhP.forEach(function(p){p.setStyle({fillOpacity:qhOp})})};return d};qc.addTo(map);" & vbLf
+    s = s & "qcan.forEach(function(d){var sc=document.createElement('script');sc.src=QHB+d.f;sc.onload=function(){var q=QH.filter(function(x){return x.ten==d.ten})[0];if(q)qve(q)};" & vbLf
+    s = s & "sc.onerror=function(){qt('<i>L" & ChrW(7895) & "i t" & ChrW(7843) & "i '+QHB+d.f+'</i>')};document.body.appendChild(sc)})}" & vbLf
+    QHW_JsLop = s
+End Function
+
+' File cau hinh mau (nguoi dung sua bang Notepad); chi tao khi chua co
+Private Function MauLopMacDinh() As String
+    Dim s As String
+    s = "// B" & ChrW(7842) & "NG M" & ChrW(192) & "U QUY HO" & ChrW(7840) & "CH - s" & ChrW(7917) & "a b" & ChrW(7857) & "ng Notepad, l" & ChrW(432) & "u d" & ChrW(7841) & "ng UTF-8, r" & ChrW(7891) & "i m" & ChrW(7903) & " l" & ChrW(7841) & "i trang xem." & vbCrLf
+    s = s & "// N" & ChrW(7857) & "m c" & ChrW(249) & "ng th" & ChrW(432) & " m" & ChrW(7909) & "c web: nh" & ChrW(7899) & " ch" & ChrW(233) & "p l" & ChrW(234) & "n NAS c" & ChrW(249) & "ng c" & ChrW(225) & "c file kh" & ChrW(225) & "c." & vbCrLf & vbCrLf
+    s = s & "// 1) Ch" & ChrW(7881) & " s" & ChrW(7889) & " m" & ChrW(224) & "u DGN -> m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t. B" & ChrW(7845) & "m v" & ChrW(224) & "o m" & ChrW(7897) & "t v" & ChrW(249) & "ng tr" & ChrW(234) & "n trang " & ChrW(273) & ChrW(7875) & " th" & ChrW(7845) & "y 'm" & ChrW(224) & "u DGN: s" & ChrW(7889) & "'." & vbCrLf
+    s = s & "//    V" & ChrW(249) & "ng c" & ChrW(243) & " m" & ChrW(224) & "u DGN trong danh s" & ChrW(225) & "ch n" & ChrW(224) & "y " & ChrW(273) & ChrW(432) & ChrW(7907) & "c t" & ChrW(244) & " theo m" & ChrW(224) & "u chu" & ChrW(7849) & "n c" & ChrW(7911) & "a m" & ChrW(227) & " " & ChrW(273) & ChrW(243) & "." & vbCrLf
+    s = s & "window.QHDGN={5:'LUC',14:'CLN',41:'ONT'};" & vbCrLf & vbCrLf
+    s = s & "// 2) " & ChrW(272) & ChrW(7893) & "i m" & ChrW(224) & "u chu" & ChrW(7849) & "n c" & ChrW(7911) & "a m" & ChrW(227) & " lo" & ChrW(7841) & "i " & ChrW(273) & ChrW(7845) & "t (RRGGBB). V" & ChrW(237) & " d" & ChrW(7909) & " b" & ChrW(7887) & " // " & ChrW(7903) & " d" & ChrW(242) & "ng d" & ChrW(432) & ChrW(7899) & "i:" & vbCrLf
+    s = s & "// window.QHMAU={LUC:'FFFF64',ONT:'FFD0FF',CLN:'FFD2A0',DGT:'FFAA32'};" & vbCrLf
+    s = s & "window.QHMAU=window.QHMAU||{};" & vbCrLf
+    MauLopMacDinh = s
+End Function
+
+' Ghi lai ds.js = danh sach moi file QH trong thu muc (ten, file, khung toa do)
+Private Sub GhiDanhSach()
+    Dim f As String, s As String, dau As String, p As Long, q As Long, ten As String
+    f = Dir$(QHW_THUMUC & "\*.js")
+    Do While Len(f) > 0
+        If LCase$(f) <> "ds.js" Then
+            dau = DocDau(QHW_THUMUC & "\" & f, 400)
+            p = InStr(dau, "ten:'"): q = InStr(dau, "b:[")
+            If p > 0 And q > 0 Then
+                ten = Mid$(dau, p + 5, InStr(p + 5, dau, "'") - p - 5)
+                If Len(s) > 0 Then s = s & "," & vbLf
+                s = s & "{ten:'" & ten & "',f:'" & f & "',b:[" & Mid$(dau, q + 3, InStr(q, dau, "]") - q - 3) & "]}"
+            End If
+        End If
+        f = Dir$()
+    Loop
+    GhiUtf8 QHW_THUMUC & "\ds.js", "window.QHDS=[" & vbLf & s & "];" & vbLf
+End Sub
+
+Private Function DocDau(ByVal path As String, ByVal n As Long) As String
+    Dim st As Object
+    On Error GoTo Loi
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile path
+    DocDau = st.ReadText(n)
+    st.Close
+    Exit Function
+Loi:
+    Err.Clear
+End Function
+
+'============================================================
+' DIA CHI MAY CHU (NAS)
+'============================================================
+Public Sub DC_DatMayChuQH()
+    Dim cu As String, s As String
+    cu = DC_DocCauHinh("QH_WEB", "")
+    s = InputBox("Dia chi thu muc quy hoach tren may chu (NAS), vd:" & vbCrLf & _
+                 "   http://192.168.1.20/quyhoach" & vbCrLf & vbCrLf & _
+                 "De TRONG = dung file tren may nay (C:\DiaChinhVL\QuyHoach\web)." & vbCrLf & _
+                 "Nho chep ca thu muc web (gom ds.js) len may chu sau moi lan xuat.", _
+                 "May chu ban do quy hoach", IIf(Len(cu) = 0, "http://", cu))
+    If StrPtr(s) = 0 Then Exit Sub                        ' bam Cancel
+    s = Trim$(s)
+    If s = "http://" Or s = "https://" Then s = ""
+    DC_GhiCauHinh "QH_WEB", s
+    If Len(s) = 0 Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " " & ChrW(273) & ChrW(7863) & "t: d" & ChrW(249) & "ng b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch tr" & ChrW(234) & "n m" & ChrW(225) & "y n" & ChrW(224) & "y." & vbCrLf & QHW_THUMUC, "M" & ChrW(225) & "y ch" & ChrW(7911) & " quy ho" & ChrW(7841) & "ch"
+    Else
+        DC_ThongBao ChrW(272) & ChrW(227) & " " & ChrW(273) & ChrW(7863) & "t m" & ChrW(225) & "y ch" & ChrW(7911) & " quy ho" & ChrW(7841) & "ch:" & vbCrLf & s & vbCrLf & vbCrLf & _
+                    "Th" & ChrW(7917) & " m" & ChrW(7903) & " " & s & "/ds.js trong tr" & ChrW(236) & "nh duy" & ChrW(7879) & "t: th" & ChrW(7845) & "y ch" & ChrW(7919) & " window.QHDS l" & ChrW(224) & " " & ChrW(273) & ChrW(250) & "ng.", "M" & ChrW(225) & "y ch" & ChrW(7911) & " quy ho" & ChrW(7841) & "ch"
+    End If
+End Sub
+
+' CSS cho chu QH + thanh do trong
+Public Function QHW_Css() As String
+    QHW_Css = ".qht{color:#000;font:11px Arial;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff;transform:translate(-50%,-50%)}" & _
+              ".qhc{background:#fff;padding:4px 8px;font:12px Arial;border-radius:4px;box-shadow:0 1px 4px #0006}"
+End Function
+
+'============================================================
+' TIEN ICH
+'============================================================
+' Ten file gon (bo duoi, chi giu chu/so/_-) de lam ten file .js
+Private Function TenGon(ByVal path As String) As String
+    Dim t As String, i As Long, c As String, s As String
+    t = Mid$(path, InStrRev(path, "\") + 1)
+    If InStrRev(t, ".") > 1 Then t = Left$(t, InStrRev(t, ".") - 1)
+    For i = 1 To Len(t)
+        c = Mid$(t, i, 1)
+        If c Like "[A-Za-z0-9_-]" Then s = s & c Else s = s & "_"
+    Next i
+    If Len(s) = 0 Then s = "quyhoach"
+    TenGon = s
+End Function
+
+Private Function Num(ByVal v As Double) As String
+    Num = Replace(Format$(v, "0.0000000"), ",", ".")
+End Function
+
+Private Function Num6(ByVal v As Double) As String
+    Num6 = Replace(Format$(v, "0.000000"), ",", ".")
+End Function
+
+Private Function JsEsc(ByVal s As String) As String
+    s = Replace(s, "\", "\\"): s = Replace(s, "'", "\'")
+    s = Replace(s, "&", "&amp;"): s = Replace(s, "<", "&lt;")
+    s = Replace(s, vbCr, " "): s = Replace(s, vbLf, " ")
+    JsEsc = s
+End Function
+
+Private Sub ThemBuf(ByVal s As String)
+    If mN > UBound(mBuf) Then ReDim Preserve mBuf(0 To UBound(mBuf) * 2 + 1)
+    mBuf(mN) = s
+    mN = mN + 1
+End Sub
+
+Private Function CatBuf() As String()
+    Dim r() As String, i As Long
+    ReDim r(0 To IIf(mN = 0, 0, mN - 1))
+    For i = 0 To mN - 1: r(i) = mBuf(i): Next i
+    CatBuf = r
+End Function
+
+Private Function GhiUtf8(ByVal path As String, ByVal txt As String) As Boolean
+    Dim st As Object
+    On Error GoTo Loi
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.WriteText txt
+    st.SaveToFile path, 2
+    st.Close
+    GhiUtf8 = True
+    Exit Function
+Loi:
+    Err.Clear
+End Function
+
+Private Sub TaoThuMuc(ByVal thu As String)
+    Dim p As Long
+    On Error Resume Next
+    p = InStr(4, thu, "\")
+    Do While p > 0
+        If Len(Dir$(Left$(thu, p - 1), vbDirectory)) = 0 Then MkDir Left$(thu, p - 1)
+        p = InStr(p + 1, thu, "\")
+    Loop
+    If Len(Dir$(thu, vbDirectory)) = 0 Then MkDir thu
+    Err.Clear
+End Sub
