@@ -105,6 +105,51 @@ foreach ($d in $dich) {
 Remove-Item $tmp -ErrorAction SilentlyContinue
 if ($loi -gt 0) { Write-Host '  Chay lai bang quyen Administrator (chuot phai -> Run as administrator).' -ForegroundColor Yellow; Thoat 1 }
 
+# ---------- SUA 29/12: phan C# (So hoa ban do tu anh quet) -> C:\DCVLMENU ----------
+# csharp.txt: dong 1 = phien ban, cac dong sau = ten file|SHA256. Loi phan nay khong lam hong ban cap nhat VBA.
+function BamFile($p) {
+    $h = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($p))
+    return (($h | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+$dsCs = Tai "$Raw/csharp.txt" $null
+if ($dsCs) {
+    Write-Host ''
+    Write-Host '  Dang cap nhat phan so hoa ban do (DCVLMENU.dll) ...'
+    $tmpCs = Join-Path $env:TEMP 'DCVLMENU_moi'
+    try {
+        $dg = @(($dsCs -replace "`r", '') -split "`n" | Where-Object { $_.Trim() })
+        $verCs = New-Object Version $dg[0].Trim()
+        if (-not (Test-Path $tmpCs)) { New-Item -ItemType Directory -Path $tmpCs | Out-Null }
+        $tenCs = @()
+        foreach ($d in ($dg | Select-Object -Skip 1)) {
+            $n, $sha = $d.Trim() -split '\|', 2
+            if ($n -notmatch '^[A-Za-z0-9_]+\.(dll|txt|xml)$') { throw "ten file la: $n" }
+            $f = Join-Path $tmpCs $n
+            if (-not (Tai "$Raw/csharp/$n" $f)) { throw "khong tai duoc $n" }
+            if ((BamFile $f) -ne $sha) { throw "$n tai ve khong dung, thu lai sau vai phut" }
+            $tenCs += $n
+        }
+        $noi = @('C:\DCVLMENU')
+        if (Test-Path 'C:\DiaChinhVL\CSharp\DCVLMENU.dll') { $noi += 'C:\DiaChinhVL\CSharp' }
+        foreach ($m in $noi) {
+            $dll = Join-Path $m 'DCVLMENU.dll'
+            if (Test-Path $dll) {
+                $co = [Diagnostics.FileVersionInfo]::GetVersionInfo($dll).FileVersion
+                if ($co -and (New-Object Version $co) -gt $verCs) { Write-Host "  [OK] $m dang co ban moi hon ($co), giu nguyen"; continue }
+                Copy-Item $dll "$dll.bak" -Force
+            }
+            if (-not (Test-Path $m)) { New-Item -ItemType Directory -Path $m | Out-Null }
+            foreach ($n in $tenCs) { Copy-Item (Join-Path $tmpCs $n) (Join-Path $m $n) -Force }
+            Write-Host "  [OK] $dll ($verCs)" -ForegroundColor Green
+        }
+    } catch {
+        Write-Host "  [CHU Y] Chua cap nhat duoc phan so hoa: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host '          Cac chuc nang khac van dung binh thuong. Chay lai trinh cap nhat de thu lai.' -ForegroundColor Yellow
+        Start-Sleep -Seconds 5
+    }
+    Remove-Item $tmpCs -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # ---------- SUA 22/10: tao thu muc CSDL (C:\DiaChinhVL\CSDL) ----------
 try {
     $CsdlDir = Join-Path $Dest 'CSDL'
