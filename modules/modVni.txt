@@ -1,0 +1,363 @@
+'============================================================
+' modVni - Nhan dang va chuyen chu ma VNI -> Unicode
+'   Dung cho Convert Font kieu 2 (modConvertFont.CanDoi).
+'   Moi chuoi co 3 cach doc:
+'     0 = giu nguyen (da la Unicode dung)
+'     1 = chu VNI con nguyen          (vd "Ta" + a-mu + "n")
+'     2 = chu VNI da bi doi NHAM theo bang TCVN3 -> Unicode
+'   Cham diem tung cach doc theo am tiet tieng Viet roi chon cach cao nhat.
+'   Bang diem hoa thi theo kieu chiem da so trong ban ve (DC_VniDem).
+'   Module nay KHONG goi doi tuong MicroStation. Chi dung ky tu ASCII.
+'============================================================
+Option Explicit
+
+' (a-mu = az, e-mu = ez, o-mu = oz, a-trang = aw, o-rau = ow, u-rau = uw, d-gach = dd)
+' 12 nguyen am: khong dau, huyen, sac, hoi, nga, nang (ma Unicode chu thuong)
+Private Const NGUYEN_AM As String = "a:0061,00E0,00E1,1EA3,00E3,1EA1|aw:0103,1EB1,1EAF,1EB3,1EB5,1EB7|az:00E2,1EA7,1EA5,1EA9,1EAB,1EAD|e:0065,00E8,00E9,1EBB,1EBD,1EB9|ez:00EA,1EC1,1EBF,1EC3,1EC5,1EC7|i:0069,00EC,00ED,1EC9,0129,1ECB|o:006F,00F2,00F3,1ECF,00F5,1ECD|oz:00F4,1ED3,1ED1,1ED5,1ED7,1ED9|ow:01A1,1EDD,1EDB,1EDF,1EE1,1EE3|u:0075,00F9,00FA,1EE7,0169,1EE5|uw:01B0,1EEB,1EE9,1EED,1EEF,1EF1|y:0079,1EF3,00FD,1EF7,1EF9,1EF5"
+' byte VNI dung sau nguyen am (khong dau, huyen, sac, hoi, nga, nang)
+Private Const DAU_THANH As String = "00,F8,F9,FB,F5,EF"
+Private Const DAU_MU As String = "E2,E0,E1,E5,E3,E4"
+Private Const DAU_TRANG As String = "EA,E8,E9,FA,FC,EB"
+' bang TCVN3 -> Unicode (dung de dao lai chu bi doi nham), giong modConvertFont
+Private Const TCVN_MAP As String = "A10102,A200C2,A300CA,A400D4,A501A0,A601AF,A70110,A80103,A900E2,AA00EA,AB00F4,AC01A1,AD01B0,AE0111,B500E0,B61EA3,B700E3,B800E1,B91EA1,BB1EB1,BC1EB3,BD1EB5,BE1EAF,C61EB7,C71EA7,C81EA9,C91EAB,CA1EA5,CB1EAD,CC00E8,CE1EBB,CF1EBD,D000E9,D11EB9,D21EC1,D31EC3,D41EC5,D51EBF,D61EC7,D700EC,D81EC9,DC0129,DD00ED,DE1ECB,DF00F2,E11ECF,E200F5,E300F3,E41ECD,E51ED3,E61ED5,E71ED7,E81ED1,E91ED9,EA1EDD,EB1EDF,EC1EE1,ED1EDB,EE1EE3,EF00F9,F11EE7,F20169,F300FA,F41EE5,F51EEB,F61EED,F71EEF,F81EE9,F91EF1,FA1EF3,FB1EF7,FC1EF9,FD00FD,FE1EF5"
+' ky tu ma 1258 (>255) -> byte goc
+Private Const BYTE_MAP As String = "0102C3,0103E3,0110D0,0111F0,01A0D5,01A1F5,01AFDD,01B0FD,0300CC,0301EC,0303DE,0309D2,0323F2"
+' byte VNI co nghia (chu thuong; chu hoa = tru 20)
+Private Const VNI_BYTE As String = "E0,E1,E2,E3,E4,E5,E6,E8,E9,EA,EB,EC,ED,EE,EF,F1,F2,F3,F4,F5,F6,F8,F9,FA,FB,FC"
+
+Private Const PHU_AM As String = "ngh ng nh gh gi kh ph th tr ch qu dd b c d g h k l m n p r s t v x"
+Private Const VAN As String = " a ac ach ai am an ang anh ao ap at au ay awc awm awn awng awp awt azc azm azn azng azp azt azu azy e ec em en eng eo ep et ez ezch ezm ezn eznh ezp ezt ezu i ia ich im in inh ip it iu iezc iezm iezn iezng iezp iezt iezu yezm yezn yezng yezt yezu o oc oi om on ong op ot oz ozc ozi ozm ozn ozng ozp ozt ow owi owm own owp owt oa oac oach oai oam oan oang oanh oao oat oay oawc oawm oawn oawng oawt oe oen oeo oet u ua uc ui um un ung up ut uazn uazng uazt uazy uez uezch ueznh uow uy uya uych uyezn uyezt uyn uynh uyt uyu uozc uozi uozm uozn uozng uozt uw uwa uwc uwi uwn uwng uwt uwu uwowc uwowi uwowm uwown uwowng uwowp uwowt uwowu y ych yn ynh yt "
+' van ket thuc bang ban am: dau thanh khong bao gio nam o chu cuoi
+Private Const VAN_BAN_AM As String = " ai ao au ay azu azy eo ezu ia iu oi ozi owi ua ui uwa uwi uwu oai oao oay oeo uazy uya uyu iezu yezu uozi uwowi uwowu "
+
+Private mXong As Boolean
+Private mMa() As String        ' ma Unicode -> chu kieu telex ("" = khong phai chu Viet)
+Private mThanh() As Long       ' 0..5
+Private mHoa() As Boolean
+Private mDao() As Long         ' chu bi doi nham -> byte VNI goc
+Private mByte() As Long        ' ky tu 1258 -> byte
+Private mGhep(0 To 6, 0 To 255) As Long ' (loai nguyen am, byte dau) -> Unicode chu thuong
+Private mDem(0 To 1, 0 To 2) As Long    ' (1 = font VNI, kieu) -> so chuoi da nhan chac chan
+
+Private Function Hx(ByVal s As String) As Long
+    Hx = CLng("&H" & s)
+End Function
+
+Private Function MaKyTu(ByVal s As String, ByVal i As Long) As Long
+    MaKyTu = AscW(Mid$(s, i, 1)) And &HFFFF&
+End Function
+
+' ma chu HOA cua 1 ma chu Viet thuong
+Private Function MaHoa(ByVal u As Long) As Long
+    If u < 256 Then MaHoa = u - 32 Else MaHoa = u - 1
+End Function
+
+Private Sub KhaiChu(ByVal u As Long, ByVal t As String, ByVal th As Long)
+    mMa(u) = t: mThanh(u) = th
+    mMa(MaHoa(u)) = t: mThanh(MaHoa(u)) = th: mHoa(MaHoa(u)) = True
+End Sub
+
+Private Sub Nap()
+    Dim a() As String, b() As String, p() As String, i As Long, j As Long, k As Long, u As Long, v As Long
+    Dim laVni(0 To 255) As Boolean, coTcvn(0 To 255) As Boolean, uni(0 To 11, 0 To 5) As Long
+    If mXong Then Exit Sub
+    ' cap phat dong: VBA khong cho du lieu tinh cua 1 module qua 64K
+    ReDim mMa(0 To 7935): ReDim mThanh(0 To 7935): ReDim mHoa(0 To 7935)
+    ReDim mDao(0 To 7935): ReDim mByte(0 To 7935)
+
+    For i = 97 To 122
+        KhaiChu i, Chr$(i), 0
+    Next i
+    KhaiChu &H111, "dd", 0
+    a = Split(NGUYEN_AM, "|")
+    For i = 0 To 11
+        p = Split(a(i), ":")
+        b = Split(p(1), ",")
+        For j = 0 To 5
+            uni(i, j) = Hx(b(j))
+            KhaiChu uni(i, j), p(0), j
+        Next j
+    Next i
+
+    ' loai nguyen am: 0 = a, 1 = e, 2 = o, 3 = o-rau, 4 = u, 5 = u-rau, 6 = y
+    ' dong trong NGUYEN_AM: a0 aw1 az2 e3 ez4 i5 o6 oz7 ow8 u9 uw10 y11
+    a = Split(DAU_THANH, ","): b = Split(DAU_MU, ","): p = Split(DAU_TRANG, ",")
+    For j = 1 To 5
+        k = Hx(a(j))
+        mGhep(0, k) = uni(0, j): mGhep(1, k) = uni(3, j): mGhep(2, k) = uni(6, j)
+        mGhep(3, k) = uni(8, j): mGhep(4, k) = uni(9, j): mGhep(5, k) = uni(10, j)
+        mGhep(6, k) = uni(11, j)
+    Next j
+    For j = 0 To 5
+        k = Hx(b(j))
+        mGhep(0, k) = uni(2, j): mGhep(1, k) = uni(4, j): mGhep(2, k) = uni(7, j)
+        mGhep(0, Hx(p(j))) = uni(1, j)
+    Next j
+
+    a = Split(BYTE_MAP, ",")
+    For i = 0 To UBound(a)
+        mByte(Hx(Left$(a(i), 4))) = Hx(Mid$(a(i), 5, 2))
+    Next i
+
+    ' bang dao: chi lay cac byte ma VNI that su dung
+    a = Split(VNI_BYTE, ",")
+    For i = 0 To UBound(a)
+        laVni(Hx(a(i))) = True: laVni(Hx(a(i)) - 32) = True
+    Next i
+    a = Split(TCVN_MAP, ",")
+    For i = 0 To UBound(a)
+        v = Hx(Left$(a(i), 2)): u = Hx(Mid$(a(i), 3, 4))
+        coTcvn(v) = True
+        If laVni(v) Then mDao(u) = v
+    Next i
+    For v = 128 To 255          ' byte bang TCVN3 khong doi -> con nguyen trong chuoi
+        If laVni(v) And Not coTcvn(v) Then mDao(v) = v
+    Next v
+    mXong = True
+End Sub
+
+' 1 byte VNI dung rieng -> Unicode (0 = khong phai chu rieng)
+Private Function VniRieng(ByVal b As Long) As Long
+    Select Case b
+        Case &HF4: VniRieng = &H1A1     ' o-rau
+        Case &HF6: VniRieng = &H1B0     ' u-rau
+        Case &HF1: VniRieng = &H111     ' d-gach
+        Case &HEC: VniRieng = &HEC      ' i huyen
+        Case &HED: VniRieng = &HED      ' i sac
+        Case &HE6: VniRieng = &H1EC9    ' i hoi
+        Case &HF3: VniRieng = &H129     ' i nga
+        Case &HF2: VniRieng = &H1ECB    ' i nang
+        Case &HEE: VniRieng = &H1EF5    ' y nang
+    End Select
+End Function
+
+Private Function ByteThuong(ByVal b As Long) As Long
+    If b >= &HC0 And b <= &HDE Then ByteThuong = b + 32 Else ByteThuong = b
+End Function
+
+Private Function LoaiNguyenAm(ByVal b As Long) As Long
+    Select Case b
+        Case 97, 65: LoaiNguyenAm = 0
+        Case 101, 69: LoaiNguyenAm = 1
+        Case 111, 79: LoaiNguyenAm = 2
+        Case &HF4, &HD4: LoaiNguyenAm = 3
+        Case 117, 85: LoaiNguyenAm = 4
+        Case &HF6, &HD6: LoaiNguyenAm = 5
+        Case 121, 89: LoaiNguyenAm = 6
+        Case Else: LoaiNguyenAm = -1
+    End Select
+End Function
+
+' Chuyen chuoi theo kieu 1 / 2. ok = False neu co ky tu khong the la VNI.
+Private Function DocVni(ByVal s As String, ByVal kieu As Long, ByRef ok As Boolean) As String
+    Dim n As Long, i As Long, c As Long, k As Long, u As Long, r As String, b() As Long
+    ok = True
+    n = Len(s)
+    If n = 0 Then Exit Function
+    ReDim b(1 To n + 1)
+    For i = 1 To n
+        c = MaKyTu(s, i)
+        If c < 128 Then
+            b(i) = c
+        ElseIf c > 7935 Then
+            b(i) = c                    ' dau cau dac biet (gach dai, nhay kep...)
+        ElseIf kieu = 2 Then
+            b(i) = mDao(c)
+            If b(i) = 0 Then
+                b(i) = c
+                If Len(mMa(c)) > 0 Then ok = False
+            End If
+        ElseIf c < 256 Then
+            b(i) = c
+        ElseIf mByte(c) > 0 Then
+            b(i) = mByte(c)
+        Else
+            b(i) = c: ok = False
+        End If
+    Next i
+    i = 1
+    Do While i <= n
+        k = LoaiNguyenAm(b(i))
+        u = 0
+        If k >= 0 And i < n Then
+            If b(i + 1) >= 128 And b(i + 1) < 256 Then u = mGhep(k, ByteThuong(b(i + 1)))
+        End If
+        If u > 0 Then
+            If b(i) < 97 Or (b(i) >= &HC0 And b(i) <= &HDE) Then u = MaHoa(u)
+            i = i + 2
+        Else
+            u = b(i)
+            If u >= 128 And u < 256 Then
+                c = VniRieng(ByteThuong(u))
+                If c > 0 Then
+                    If u <= &HDE Then u = MaHoa(c) Else u = c
+                End If
+            End If
+            i = i + 1
+        End If
+        r = r & ChrW(u)
+    Loop
+    DocVni = r
+End Function
+
+' Ky tu thuoc 1 tu (chu cai, ke ca chu la nhu u-mu, a-tron...)
+Private Function LaChu(ByVal c As Long) As Boolean
+    If c < 128 Then
+        LaChu = (c >= 65 And c <= 90) Or (c >= 97 And c <= 122)
+    ElseIf c < 256 Then
+        LaChu = (c >= &HC0 And c <> &HD7 And c <> &HF7)
+    Else
+        LaChu = (c <= 7935)
+    End If
+End Function
+
+' Diem 1 tu: 2 = am tiet Viet dung ; 0 = chu viet tat / khong ro ; am = sai chac
+Private Function DiemTu(ByVal w As String) As Long
+    Dim i As Long, n As Long, c As Long, t As String, soThanh As Long, th As Long, cuoi As Boolean
+    Dim nHoa As Long, nThuong As Long, pa() As String, v As String
+    n = Len(w)
+    For i = 1 To n
+        c = MaKyTu(w, i)
+        If c > 7935 Then DiemTu = -2: Exit Function
+        If Len(mMa(c)) = 0 Then DiemTu = -2: Exit Function
+        t = t & mMa(c)
+        If mThanh(c) > 0 Then soThanh = soThanh + 1: th = mThanh(c): cuoi = (i = n)
+        If mHoa(c) Then
+            nHoa = nHoa + 1
+            If nThuong > 0 Then DiemTu = -1: Exit Function      ' hoa sau thuong
+        Else
+            nThuong = nThuong + 1
+        End If
+    Next i
+    If nHoa > 1 And nThuong > 0 Then DiemTu = -1: Exit Function
+    If soThanh > 1 Then DiemTu = -1: Exit Function
+
+    pa = Split(" " & PHU_AM, " ")       ' phan tu 0 = "" (khong phu am dau)
+    For i = 0 To UBound(pa)
+        If Left$(t, Len(pa(i))) = pa(i) Then
+            v = Mid$(t, Len(pa(i)) + 1)
+            If VanDung(pa(i), v, th, cuoi) Then DiemTu = 2: Exit Function
+        End If
+    Next i
+End Function
+
+Private Function VanDung(ByVal pa As String, ByVal v As String, ByVal th As Long, ByVal cuoi As Boolean) As Boolean
+    Dim d As String
+    If Len(v) = 0 Then Exit Function
+    If InStr(1, VAN, " " & v & " ", vbBinaryCompare) = 0 Then Exit Function
+    d = Left$(v, 1)
+    Select Case pa
+        Case "ngh", "gh", "k": If InStr("iey", d) = 0 Then Exit Function
+        Case "ng", "c": If InStr("iey", d) > 0 Then Exit Function
+        Case "g": If InStr("ey", d) > 0 Then Exit Function
+    End Select
+    ' van tac (c, ch, p, t) chi di voi sac / nang
+    If InStr("cpt", Right$(v, 1)) > 0 Or Right$(v, 2) = "ch" Then
+        If th <> 2 And th <> 5 Then Exit Function
+    End If
+    If cuoi And InStr(1, VAN_BAN_AM, " " & v & " ", vbBinaryCompare) > 0 Then Exit Function
+    VanDung = True
+End Function
+
+' Tong diem cac tu co dau cua chuoi goc s khi doc theo kieu 0 / 1 / 2
+Private Function DiemChuoi(ByVal s As String, ByVal kieu As Long) As Long
+    Dim i As Long, n As Long, w As String, c As Long, coDau As Boolean, d As Long, ok As Boolean, g As String
+    n = Len(s)
+    For i = 1 To n + 1
+        If i <= n Then c = MaKyTu(s, i) Else c = 32
+        If LaChu(c) Then
+            w = w & Mid$(s, i, 1)
+            If c >= 128 Then coDau = True
+        Else
+            If coDau Then
+                If kieu = 0 Then
+                    d = d + DiemTu(w)
+                Else
+                    g = DocVni(w, kieu, ok)
+                    If ok Then d = d + DiemTu(g) Else d = d - 3
+                End If
+            End If
+            w = "": coDau = False
+        End If
+    Next i
+    DiemChuoi = d
+End Function
+
+Private Function CoDau(ByVal s As String) As Boolean
+    Dim i As Long
+    For i = 1 To Len(s)
+        If MaKyTu(s, i) >= 128 Then CoDau = True: Exit Function
+    Next i
+End Function
+
+' Cach doc cao diem nhat. hoa = True khi co tu 2 cach doc bang diem.
+Private Function CachDoc(ByVal s As String, ByVal fontVni As Boolean, ByRef bangDiem As Boolean) As Long
+    Dim d(0 To 2) As Long, k As Long, mx As Long, tot As Long, f As Long
+    Dim thu As Variant, i As Long
+    bangDiem = False
+    For k = 0 To 2
+        d(k) = DiemChuoi(s, k)
+    Next k
+    mx = d(0)
+    If d(1) > mx Then mx = d(1)
+    If d(2) > mx Then mx = d(2)
+    ' bang diem: thu tu uu tien theo font, tru khi 1 kieu khac chiem da so (gap 3 lan)
+    If fontVni Then
+        f = 1: thu = Array(1, 2, 0)
+    Else
+        f = 0: thu = Array(0, 2, 1)
+    End If
+    tot = -1
+    For i = 0 To 2
+        k = thu(i)
+        If d(k) = mx Then
+            If tot < 0 Then
+                tot = k
+            Else
+                bangDiem = True
+                If mDem(f, k) > 3 * mDem(f, tot) Then tot = k
+            End If
+        End If
+    Next i
+    CachDoc = tot
+End Function
+
+'============================================================
+' HAM DUNG BEN NGOAI
+'============================================================
+' Goi 1 lan truoc moi file
+Public Sub DC_VniBatDau()
+    Nap
+    Erase mDem
+End Sub
+
+' Dem truoc moi chuoi trong ban ve de biet kieu chiem da so
+Public Sub DC_VniDem(ByVal s As String, ByVal fontVni As Boolean)
+    Dim k As Long, f As Long, bd As Boolean
+    Nap
+    If Not CoDau(s) Then Exit Sub
+    If fontVni Then f = 1
+    k = CachDoc(s, fontVni, bd)
+    If Not bd Then mDem(f, k) = mDem(f, k) + 1
+End Sub
+
+' Tra ve True neu chuoi can doi; sMoi = chuoi Unicode.
+Public Function DC_VniSangUnicode(ByVal s As String, ByVal fontVni As Boolean, ByRef sMoi As String) As Boolean
+    Dim k As Long, bd As Boolean, ok As Boolean
+    Nap
+    sMoi = s
+    If Not CoDau(s) Then Exit Function
+    k = CachDoc(s, fontVni, bd)
+    If k = 0 Then Exit Function
+    sMoi = DocVni(s, k, ok)
+    DC_VniSangUnicode = True
+End Function
+
+' Chuoi doc theo VNI ra tieng Viet dung hon chuoi sTcvn (doc theo TCVN3)?
+Public Function DC_LaVni(ByVal s As String, ByVal sTcvn As String) As Boolean
+    Dim v As Long
+    Nap
+    If Not CoDau(s) Then Exit Function
+    v = DiemChuoi(s, 1)
+    DC_LaVni = (v > 0 And v > DiemChuoi(sTcvn, 0))
+End Function
