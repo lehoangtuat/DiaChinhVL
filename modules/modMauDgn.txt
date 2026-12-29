@@ -57,7 +57,7 @@ Private mTcvn(0 To 255) As Long, mTcvnNap As Boolean
 ' SUA 22/10: gop dong chu tach/hop (ID phan tu mau -> chu gop ; Chr(1) = bo)
 Private mGop As Object
 ' SUA 22/10: chu/so lieu DIEN THEM vao mau ve 1 mau rieng (khac mau khung)
-'   DiaChinhVL.ini: TL_MAUDIEN = so mau (mac dinh 1) ; -1 = tat
+'   DiaChinhVL.ini: TL_MAUDIEN = so mau (mac dinh 3 = do) ; -1 = tat
 Public gMauDienCu As Long, gDoiMauDien As Boolean
 
 '============================================================
@@ -581,8 +581,9 @@ End Sub
 ' Mau chu dien them (-1 = tat)
 Public Function DC_MauDien() As Long
     Dim s As String
-    s = Trim$(DC_DocCauHinh("TL_MAUDIEN", "1"))
-    If Len(s) = 0 Then s = "1"
+    ' SUA 25/12: mac dinh 3 = do (truoc la 1 = xanh duong, kho nhin tren nen den)
+    s = Trim$(DC_DocCauHinh("TL_MAUDIEN", "3"))
+    If Len(s) = 0 Then s = "3"
     DC_MauDien = CLng(Val(s))
     If DC_MauDien > 255 Then DC_MauDien = -1
 End Function
