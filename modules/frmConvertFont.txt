@@ -45,7 +45,11 @@ Private Sub UserForm_Initialize()
     cK.Font.Name = "Arial": cK.Font.size = 8: cK.Style = 2
     cK.AddItem "TCVN3 " & ChrW(8594) & " Unicode (Times New Roman)"
     cK.AddItem "Unicode " & ChrW(8594) & " TCVN3 (.VnTime)"
-    cK.ListIndex = IIf(Val(DC_DocCauHinh("CF_KIEU", "0")) = 1, 1, 0)
+    cK.AddItem "VNI " & ChrW(8594) & " Unicode (Times New Roman)"      ' SUA 29/12: kieu 2, xem modVni
+    Dim kCu As Long
+    kCu = Val(DC_DocCauHinh("CF_KIEU", "0"))
+    If kCu < 0 Or kCu > 2 Then kCu = 0
+    cK.ListIndex = kCu
     cK.ControlTipText = "Ki" & ChrW(7875) & "u chuy" & ChrW(7875) & "n font"
 
     ThemNut "CONVERT", "Convert Font", "Chuy" & ChrW(7875) & "n font cho t" & ChrW(7845) & "t c" & ChrW(7843) & " files trong danh s" & ChrW(225) & "ch", 326, 33, 74
