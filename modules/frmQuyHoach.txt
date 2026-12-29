@@ -1,0 +1,337 @@
+'============================================================
+' frmQuyHoach - Bang lop ban do quy hoach (cay nhom / lop, tick de bat tat)
+'   Bam vao o [x] (hoac bam dup) de bat / tat nhom, lop.
+'   Chon 1 lop -> ben phai hien level cua file do; tick level = chi hien
+'   cac level do (khong tick level nao = hien ca file).
+'   Can: modQuyHoach, clsQHList, clsNutTL, modCauHinh, modMenuDC, modCuonChuot
+'============================================================
+Option Explicit
+
+Private mNut As New Collection
+Private mDs As New Collection
+Private mNap As Boolean
+
+Private Sub UserForm_Initialize()
+    Me.Caption = "Lop ban do quy hoach"
+    Me.Font.Name = "Arial"
+    Me.Font.size = 8
+    Me.Width = 566
+    Me.Height = 476
+
+    Nhan "lblTieuDe", "L" & ChrW(7898) & "P B" & ChrW(7842) & "N " & ChrW(272) & ChrW(7890) & " QUY HO" & ChrW(7840) & "CH  (b" & ChrW(7845) & "m " & ChrW(244) & " [x] ho" & ChrW(7863) & "c b" & ChrW(7845) & "m " & ChrW(273) & ChrW(250) & "p " & ChrW(273) & ChrW(7875) & " b" & ChrW(7853) & "t / t" & ChrW(7855) & "t)", 6, 6, 400, True
+
+    Dim l As Object
+    Set l = Me.Controls.Add("Forms.ListBox.1", "lstCay", True)
+    l.Left = 6: l.Top = 22: l.Width = 272: l.Height = 330
+    l.Font.Name = "Courier New": l.Font.size = 9
+    GanList l, "CAY"
+
+    Nhan "lblTen", "T" & ChrW(234) & "n nh" & ChrW(243) & "m / l" & ChrW(7899) & "p:", 288, 22, 160, False
+    Dim t As Object
+    Set t = Me.Controls.Add("Forms.TextBox.1", "txtTen", True)
+    t.Left = 288: t.Top = 36: t.Width = 192: t.Height = 18
+    t.Font.Name = "Arial": t.Font.size = 9
+    Nut "cmdDoiTen", ChrW(272) & ChrW(7893) & "i t" & ChrW(234) & "n", 484, 35, 70, "DOITEN"
+
+    Nhan "lblFile", "", 288, 58, 266, False
+    Me.Controls("lblFile").Height = 28
+    Me.Controls("lblFile").WordWrap = True
+    Nhan "lblLv", "Level hi" & ChrW(7875) & "n th" & ChrW(7883) & " (kh" & ChrW(244) & "ng tick level n" & ChrW(224) & "o = hi" & ChrW(7879) & "n c" & ChrW(7843) & " file):", 288, 90, 266, False
+
+    Set l = Me.Controls.Add("Forms.ListBox.1", "lstLv", True)
+    l.Left = 288: l.Top = 104: l.Width = 266: l.Height = 248
+    l.ListStyle = 1: l.MultiSelect = 1
+    l.Font.Name = "Arial": l.Font.size = 8
+    GanList l, "LV"
+
+    Nut "cmdThemNhom", "Th" & ChrW(234) & "m nh" & ChrW(243) & "m", 6, 360, 86, "THEMNHOM"
+    Nut "cmdThemFile", "Th" & ChrW(234) & "m file DGN...", 96, 360, 100, "THEMFILE"
+    Nut "cmdThemLv", "Th" & ChrW(234) & "m l" & ChrW(7899) & "p level", 200, 360, 92, "THEMLV"
+    Nut "cmdXoa", "X" & ChrW(243) & "a", 296, 360, 60, "XOA"
+    Nut "cmdLen", "L" & ChrW(234) & "n", 360, 360, 60, "LEN"
+    Nut "cmdXuong", "Xu" & ChrW(7889) & "ng", 424, 360, 60, "XUONG"
+
+    Nut "cmdMoBo", "M" & ChrW(7903) & " / t" & ChrW(7841) & "o b" & ChrW(7897) & " l" & ChrW(7899) & "p...", 6, 392, 120, "MOBO"
+    Nut "cmdApDung", ChrW(193) & "p d" & ChrW(7909) & "ng v" & ChrW(224) & "o b" & ChrW(7843) & "n v" & ChrW(7869), 130, 392, 120, "APDUNG"
+    Nut "cmdGoHet", "G" & ChrW(7905) & " h" & ChrW(7871) & "t tham chi" & ChrW(7871) & "u", 254, 392, 120, "GOHET"
+    Nut "cmdDong", ChrW(272) & ChrW(243) & "ng", 484, 392, 70, "DONG"
+
+    Nhan "lblBo", "", 6, 424, 548, False
+
+    QH_Nap DC_DocCauHinh("QH_BOLOP", QH_BOLOP_MD)
+    VeCay 1
+End Sub
+
+Private Sub UserForm_Terminate()
+    DC_CuonTat
+End Sub
+
+'------------------------------------------------------------
+' Tao control
+'------------------------------------------------------------
+Private Sub Nhan(ByVal nm As String, ByVal cap As String, ByVal x As Single, ByVal y As Single, _
+                 ByVal w As Single, ByVal dam As Boolean)
+    Dim c As Object
+    Set c = Me.Controls.Add("Forms.Label.1", nm, True)
+    c.Caption = cap: c.Left = x: c.Top = y: c.Width = w: c.Height = 14
+    c.Font.Name = "Arial": c.Font.size = 8: c.Font.Bold = dam
+End Sub
+
+Private Sub Nut(ByVal nm As String, ByVal cap As String, ByVal x As Single, ByVal y As Single, _
+                ByVal w As Single, ByVal ma As String)
+    Dim b As Object, h As clsNutTL
+    Set b = Me.Controls.Add("Forms.CommandButton.1", nm, True)
+    b.Caption = cap: b.Left = x: b.Top = y: b.Width = w: b.Height = 26
+    b.Font.Name = "Arial": b.Font.size = 8
+    Set h = New clsNutTL: Set h.btn = b: Set h.Form = Me: h.ma = ma
+    mNut.Add h
+End Sub
+
+Private Sub GanList(ByVal l As Object, ByVal ma As String)
+    Dim h As clsQHList
+    Set h = New clsQHList: Set h.lst = l: Set h.Form = Me: h.ma = ma
+    mDs.Add h
+End Sub
+
+'------------------------------------------------------------
+' Cay lop
+'------------------------------------------------------------
+Private Function DongText(ByVal i As Long) As String
+    Dim s As String
+    s = IIf(QH_Bat(i), "[x] ", "[ ] ") & QH_Ten(i)
+    If QH_Kieu(i) = "L" Then
+        s = "    " & s
+        If Len(QH_File(i)) = 0 Then
+            s = s & "  (level)"
+        ElseIf QH_ThieuFile(i) Then
+            s = s & "  (! thi" & ChrW(7871) & "u file)"
+        End If
+    End If
+    DongText = s
+End Function
+
+Private Sub VeCay(ByVal chon As Long)
+    Dim l As Object, i As Long
+    Set l = Me.Controls("lstCay")
+    mNap = True
+    l.Clear
+    For i = 1 To QH_N
+        l.AddItem DongText(i)
+    Next i
+    If chon > QH_N Then chon = QH_N
+    If chon >= 1 Then l.ListIndex = chon - 1
+    mNap = False
+    Me.Controls("lblBo").Caption = "B" & ChrW(7897) & " l" & ChrW(7899) & "p: " & QH_Path
+    HienChiTiet
+End Sub
+
+Private Function DongChon() As Long
+    DongChon = Me.Controls("lstCay").ListIndex + 1
+End Function
+
+Private Sub HienChiTiet()
+    Dim i As Long, l As Object, ds As Collection, ten As Variant, k As Long
+    Dim tick As Object, daGan As Boolean, p As Variant
+    i = DongChon()
+    Set l = Me.Controls("lstLv")
+    mNap = True
+    l.Clear
+    If i < 1 Then
+        Me.Controls("txtTen").Text = ""
+        Me.Controls("lblFile").Caption = ""
+        mNap = False
+        Exit Sub
+    End If
+    Me.Controls("txtTen").Text = QH_Ten(i)
+    If QH_Kieu(i) = "N" Then
+        Me.Controls("lblFile").Caption = "(Nh" & ChrW(243) & "m l" & ChrW(7899) & "p)"
+        l.Enabled = False
+        mNap = False
+        Exit Sub
+    End If
+    l.Enabled = True
+    If Len(QH_File(i)) = 0 Then
+        Me.Controls("lblFile").Caption = "Level c" & ChrW(7911) & "a b" & ChrW(7843) & "n v" & ChrW(7869) & " " & ChrW(273) & "ang m" & ChrW(7903) & " - tick c" & ChrW(225) & "c level thu" & ChrW(7897) & "c l" & ChrW(7899) & "p n" & ChrW(224) & "y"
+    Else
+        Me.Controls("lblFile").Caption = QH_File(i)
+    End If
+    daGan = (Len(QH_File(i)) = 0)
+    If Not daGan Then daGan = Not (QH_TimThamChieu(QH_File(i)) Is Nothing)
+    Set ds = QH_DanhSachLevel(QH_File(i))
+    Set tick = CreateObject("Scripting.Dictionary")
+    For Each p In Split(QH_Lv(i), "|")
+        If Len(p) > 0 Then tick(LCase$(p)) = True
+    Next p
+    For Each ten In ds
+        l.AddItem ten
+        If tick.Exists(LCase$(ten)) Then l.Selected(l.ListCount - 1) = True
+    Next ten
+    mNap = False
+    ' vua gan tham chieu de doc level -> dat lai hien / an dung trang thai
+    If Not daGan Then QH_ApDung
+End Sub
+
+Private Sub DaoBat()
+    Dim i As Long, l As Object
+    i = DongChon()
+    If i < 1 Then Exit Sub
+    QH_Bat(i) = Not QH_Bat(i)
+    Set l = Me.Controls("lstCay")
+    mNap = True
+    l.List(i - 1) = DongText(i)
+    mNap = False
+    QH_Luu
+    QH_ApDung
+End Sub
+
+'------------------------------------------------------------
+' Su kien ListBox (goi tu clsQHList)
+'------------------------------------------------------------
+Public Sub QH_Click(ByVal ma As String)
+    If mNap Then Exit Sub
+    If ma = "CAY" Then HienChiTiet
+End Sub
+
+Public Sub QH_Change(ByVal ma As String)
+    Dim i As Long, l As Object, k As Long, s As String
+    If mNap Then Exit Sub
+    If ma <> "LV" Then Exit Sub
+    i = DongChon()
+    If i < 1 Then Exit Sub
+    If QH_Kieu(i) <> "L" Then Exit Sub
+    Set l = Me.Controls("lstLv")
+    For k = 0 To l.ListCount - 1
+        If l.Selected(k) Then
+            If Len(s) > 0 Then s = s & "|"
+            s = s & l.List(k)
+        End If
+    Next k
+    QH_Lv(i) = s
+    QH_Luu
+    QH_ApDung
+End Sub
+
+Public Sub QH_DblClick(ByVal ma As String)
+    If ma = "CAY" Then DaoBat
+End Sub
+
+Public Sub QH_MouseUp(ByVal ma As String, ByVal x As Single)
+    Dim i As Long, x0 As Single
+    If ma <> "CAY" Then Exit Sub
+    i = DongChon()
+    If i < 1 Then Exit Sub
+    x0 = IIf(QH_Kieu(i) = "L", 21, 0)
+    If x >= x0 And x < x0 + 22 Then DaoBat
+End Sub
+
+'------------------------------------------------------------
+' Nut bam (goi tu clsNutTL)
+'------------------------------------------------------------
+Public Sub XuLyNut(ByVal ma As String)
+    Dim i As Long, ten As String, ds As Collection, f As Variant, vt As Long, n As Long
+    i = DongChon()
+    ten = Trim$(Me.Controls("txtTen").Text)
+    Select Case ma
+    Case "DONG"
+        Unload Me
+
+    Case "THEMNHOM"
+        If Len(ten) = 0 Or i >= 1 Then ten = "Nh" & ChrW(243) & "m m" & ChrW(7899) & "i"
+        QH_Them "N", ten, "", ""
+        QH_Luu
+        VeCay QH_N
+
+    Case "THEMFILE"
+        Set ds = QH_ChonFile("Ch" & ChrW(7885) & "n file b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch (DGN, ch" & ChrW(7885) & "n " & ChrW(273) & ChrW(432) & ChrW(7907) & "c nhi" & ChrW(7873) & "u file)", _
+                 "DGN (*.dgn)|*.dgn|DWG / DXF (*.dwg;*.dxf)|*.dwg;*.dxf|All (*.*)|*.*", _
+                 DC_DocCauHinh("QH_THUMUC", ""), True, True)
+        If ds.Count = 0 Then Exit Sub
+        vt = i
+        If vt >= 1 Then
+            If QH_Kieu(vt) = "N" Then vt = QH_CuoiKhoi(vt)
+        End If
+        For Each f In ds
+            QH_Them "L", QH_TenKhongDuoi(f), f, ""
+            If vt >= 1 Then
+                QH_ChuyenCuoiToi vt
+                vt = vt + 1
+            Else
+                vt = QH_N
+            End If
+        Next f
+        DC_GhiCauHinh "QH_THUMUC", Left$(ds(1), InStrRev(ds(1), "\") - 1)
+        QH_Luu
+        QH_ApDung
+        VeCay vt
+
+    Case "THEMLV"
+        If Len(ten) = 0 Or i >= 1 Then ten = "L" & ChrW(7899) & "p level m" & ChrW(7899) & "i"
+        QH_Them "L", ten, "", ""
+        vt = i
+        If vt >= 1 Then
+            If QH_Kieu(vt) = "N" Then vt = QH_CuoiKhoi(vt)
+            QH_ChuyenCuoiToi vt
+            vt = vt + 1
+        Else
+            vt = QH_N
+        End If
+        QH_Luu
+        VeCay vt
+
+    Case "DOITEN"
+        If i < 1 Or Len(ten) = 0 Then Exit Sub
+        QH_Ten(i) = ten
+        QH_Luu
+        VeCay i
+
+    Case "XOA"
+        If i < 1 Then Exit Sub
+        If QH_Kieu(i) = "N" Then
+            n = QH_CuoiKhoi(i) - i
+            If DC_ThongBao("X" & ChrW(243) & "a nh" & ChrW(243) & "m """ & QH_Ten(i) & """ v" & ChrW(224) & " " & n & " l" & ChrW(7899) & "p trong nh" & ChrW(243) & "m?", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbYesNo Or vbQuestion) <> vbYes Then Exit Sub
+            For vt = QH_CuoiKhoi(i) To i Step -1
+                XoaDong vt
+            Next vt
+        Else
+            If DC_ThongBao("X" & ChrW(243) & "a l" & ChrW(7899) & "p """ & QH_Ten(i) & """?", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbYesNo Or vbQuestion) <> vbYes Then Exit Sub
+            XoaDong i
+        End If
+        QH_Luu
+        VeCay i
+
+    Case "LEN", "XUONG"
+        If i < 1 Then Exit Sub
+        vt = QH_DiChuyen(i, IIf(ma = "LEN", -1, 1))
+        If vt = i Then Exit Sub
+        QH_Luu
+        QH_ApDung
+        VeCay vt
+
+    Case "MOBO"
+        Set ds = QH_ChonFile("M" & ChrW(7903) & " b" & ChrW(7897) & " l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch (g" & ChrW(245) & " t" & ChrW(234) & "n m" & ChrW(7899) & "i " & ChrW(273) & ChrW(7875) & " t" & ChrW(7841) & "o b" & ChrW(7897) & " m" & ChrW(7899) & "i)", "B" & ChrW(7897) & " l" & ChrW(7899) & "p (*.txt)|*.txt", _
+                 Left$(QH_Path, InStrRev(QH_Path, "\") - 1), False, False)
+        If ds.Count = 0 Then Exit Sub
+        f = ds(1)
+        If LCase$(Right$(f, 4)) <> ".txt" Then f = f & ".txt"
+        QH_Nap CStr(f)
+        DC_GhiCauHinh "QH_BOLOP", CStr(f)
+        QH_ApDung
+        VeCay 1
+
+    Case "APDUNG"
+        QH_ApDung
+
+    Case "GOHET"
+        If DC_ThongBao("G" & ChrW(7905) & " t" & ChrW(7845) & "t c" & ChrW(7843) & " file tham chi" & ChrW(7871) & "u c" & ChrW(7911) & "a b" & ChrW(7897) & " l" & ChrW(7899) & "p n" & ChrW(224) & "y kh" & ChrW(7887) & "i b" & ChrW(7843) & "n v" & ChrW(7869) & " " & ChrW(273) & "ang m" & ChrW(7903) & "?" & vbCrLf & _
+                       "(Danh s" & ChrW(225) & "ch l" & ChrW(7899) & "p v" & ChrW(7851) & "n gi" & ChrW(7919) & ", b" & ChrW(7845) & "m " & ChrW(193) & "p d" & ChrW(7909) & "ng " & ChrW(273) & ChrW(7875) & " g" & ChrW(7855) & "n l" & ChrW(7841) & "i.)", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbYesNo Or vbQuestion) <> vbYes Then Exit Sub
+        QH_GoHet
+    End Select
+End Sub
+
+' Xoa 1 dong; lop file khong con lop nao dung -> go tham chieu
+Private Sub XoaDong(ByVal i As Long)
+    If QH_Kieu(i) = "L" And Len(QH_File(i)) > 0 Then
+        If Not QH_FileConDung(QH_File(i), i) Then QH_GoThamChieu QH_File(i)
+    End If
+    QH_Xoa i
+End Sub
