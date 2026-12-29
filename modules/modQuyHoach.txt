@@ -1,0 +1,593 @@
+'============================================================
+' modQuyHoach - Bang lop ban do quy hoach (kieu Table of Contents ArcGIS)
+'   Moi LOP = 1 file DGN gan lam tham chieu (trung toa do), co the chi
+'   hien 1 so level cua file do. LOP khong co file = nhom level cua
+'   ban ve dang mo. Cac lop xep theo NHOM; tick nhom / tick lop de bat tat.
+'   Bo lop luu UTF-8: C:\DiaChinhVL\QuyHoach\BoLop.txt (doi bang "Mo bo lop").
+'   Dong:  N<TAB>bat<TAB>ten
+'          L<TAB>bat<TAB>ten<TAB>file<TAB>level1|level2|...
+'   Can: frmQuyHoach, clsQHList, modCauHinh, modMenuDC, modCuonChuot
+'   Lan dau: vba run [DiaChinhVL]modQuyHoach.DC_TaoFormQuyHoach
+'            (tao form frmQuyHoach tu capnhat\frmQuyHoach.txt)
+'============================================================
+Option Explicit
+
+Private Type QH_OFN
+    lStructSize As Long
+    hwndOwner As Long
+    hInstance As Long
+    lpstrFilter As Long
+    lpstrCustomFilter As Long
+    nMaxCustFilter As Long
+    nFilterIndex As Long
+    lpstrFile As Long
+    nMaxFile As Long
+    lpstrFileTitle As Long
+    nMaxFileTitle As Long
+    lpstrInitialDir As Long
+    lpstrTitle As Long
+    Flags As Long
+    nFileOffset As Integer
+    nFileExtension As Integer
+    lpstrDefExt As Long
+    lCustData As Long
+    lpfnHook As Long
+    lpTemplateName As Long
+End Type
+
+Private Declare Function QH_GetOpenFileNameW Lib "comdlg32.dll" Alias "GetOpenFileNameW" (pOpenfilename As QH_OFN) As Long
+Private Declare Function QH_GetActiveWindow Lib "user32" Alias "GetActiveWindow" () As Long
+
+Public Const QH_BOLOP_MD As String = "C:\DiaChinhVL\QuyHoach\BoLop.txt"
+
+' Danh sach dong (1..QH_N), thu tu = thu tu hien thi
+Public QH_N As Long
+Public QH_Kieu() As String      ' "N" nhom / "L" lop
+Public QH_Ten() As String
+Public QH_File() As String      ' "" = level cua ban ve dang mo
+Public QH_Lv() As String        ' ten level, cach nhau "|" ; "" = ca file
+Public QH_Bat() As Boolean
+Public QH_Path As String        ' file bo lop dang dung
+
+'============================================================
+' LENH MENU
+'============================================================
+Public Sub DC_MoQuyHoach()
+    Dim i As Long, f As Object, t As String
+    On Error Resume Next
+    For i = 0 To UserForms.Count - 1
+        t = ""
+        t = TypeName(UserForms(i))
+        If t = "frmQuyHoach" Then Set f = UserForms(i): Exit For
+    Next i
+    On Error GoTo 0
+    If f Is Nothing Then
+        If Not CoForm() Then
+            DC_TaoFormQuyHoach
+            Exit Sub
+        End If
+        Set f = VBA.UserForms.Add("frmQuyHoach")
+    End If
+    f.Show vbModeless
+End Sub
+
+'--- Tao form frmQuyHoach (modCapNhat khong tu tao form moi duoc)
+Public Sub DC_TaoFormQuyHoach()
+    Dim prj As Object, c As Object, f As String, code As String
+    Set prj = DuAn()
+    If prj Is Nothing Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng truy c" & ChrW(7853) & "p " & ChrW(273) & ChrW(432) & ChrW(7907) & "c VBA project DiaChinhVL (Application.VBE).", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbCritical
+        Exit Sub
+    End If
+    f = TimFileForm()
+    If Len(f) = 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng th" & ChrW(7845) & "y file frmQuyHoach.txt trong " & DC_CAPNHAT & " (ho" & ChrW(7863) & "c \_danap).", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbExclamation
+        Exit Sub
+    End If
+    code = DocUtf8(f)
+    On Error Resume Next
+    Set c = prj.VBComponents("frmQuyHoach")
+    On Error GoTo 0
+    If c Is Nothing Then
+        Set c = prj.VBComponents.Add(3)          ' 3 = UserForm
+        c.Name = "frmQuyHoach"
+    End If
+    With c.CodeModule
+        If .CountOfLines > 0 Then .DeleteLines 1, .CountOfLines
+        .AddFromString code
+    End With
+    On Error Resume Next
+    CadInputQueue.SendKeyin "vba save DiaChinhVL"
+    On Error GoTo 0
+    DC_ThongBao ChrW(272) & ChrW(227) & " t" & ChrW(7841) & "o form frmQuyHoach." & vbCrLf & "B" & ChrW(7845) & "m Ctrl+S trong VBA (ho" & ChrW(7863) & "c l" & ChrW(432) & "u project), r" & ChrW(7891) & "i m" & ChrW(7903) & " l" & ChrW(7841) & "i menu B" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " > L" & ChrW(7899) & "p b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " quy ho" & ChrW(7841) & "ch.", "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch"
+End Sub
+
+Private Function DuAn() As Object
+    Dim vbe As Object, p As Object
+    On Error Resume Next
+    Set vbe = Application.VBE
+    If vbe Is Nothing Then Exit Function
+    For Each p In vbe.VBProjects
+        If StrComp(p.Name, "DiaChinhVL", vbTextCompare) = 0 Then Set DuAn = p: Exit Function
+    Next p
+End Function
+
+Private Function CoForm() As Boolean
+    Dim prj As Object, c As Object
+    Set prj = DuAn()
+    If prj Is Nothing Then CoForm = True: Exit Function   ' khong kiem duoc -> cu thu mo
+    On Error Resume Next
+    Set c = prj.VBComponents("frmQuyHoach")
+    CoForm = Not (c Is Nothing)
+End Function
+
+Private Function TimFileForm() As String
+    Dim ds As Variant, i As Long
+    ds = Array(DC_CAPNHAT & "\frmQuyHoach.txt", DC_CAPNHAT & "\_danap\frmQuyHoach.txt", _
+               "D:\Claude\DiaChinhVL_Update\modules\frmQuyHoach.txt")
+    For i = 0 To UBound(ds)
+        If Len(Dir$(ds(i))) > 0 Then TimFileForm = ds(i): Exit Function
+    Next i
+End Function
+
+'============================================================
+' DOC / GHI BO LOP
+'============================================================
+Public Sub QH_Nap(ByVal path As String)
+    Dim txt As String, dong() As String, i As Long, p() As String
+    QH_N = 0
+    ReDim QH_Kieu(0): ReDim QH_Ten(0): ReDim QH_File(0): ReDim QH_Lv(0): ReDim QH_Bat(0)
+    QH_Path = path
+    If Len(Dir$(path)) = 0 Then
+        ' bo lop moi: tao san cac nhom thuong gap
+        QH_Them "N", "M" & ChrW(7888) & "C GI" & ChrW(7898) & "I", "", ""
+        QH_Them "N", "N" & ChrW(7872) & "N " & ChrW(272) & ChrW(7882) & "A H" & ChrW(204) & "NH", "", ""
+        QH_Them "N", "HI" & ChrW(7878) & "N TR" & ChrW(7840) & "NG", "", ""
+        QH_Them "N", "QUY HO" & ChrW(7840) & "CH", "", ""
+        QH_Them "N", "V" & ChrW(7882) & " TR" & ChrW(205) & " RANH GI" & ChrW(7898) & "I", "", ""
+        QH_Luu
+        Exit Sub
+    End If
+    txt = Replace(DocUtf8(path), vbCr, "")
+    dong = Split(txt, vbLf)
+    For i = 0 To UBound(dong)
+        If Len(dong(i)) > 2 Then
+            p = Split(dong(i) & vbTab & vbTab & vbTab & vbTab, vbTab)
+            If p(0) = "N" Or p(0) = "L" Then
+                QH_Them p(0), p(2), TimLaiFile(p(3)), p(4)
+                QH_Bat(QH_N) = (p(1) <> "0")
+            End If
+        End If
+    Next i
+End Sub
+
+Public Sub QH_Luu()
+    Dim i As Long, s As String
+    For i = 1 To QH_N
+        s = s & QH_Kieu(i) & vbTab & IIf(QH_Bat(i), "1", "0") & vbTab & SachTab(QH_Ten(i))
+        If QH_Kieu(i) = "L" Then s = s & vbTab & QH_File(i) & vbTab & QH_Lv(i)
+        s = s & vbCrLf
+    Next i
+    GhiUtf8 QH_Path, s
+End Sub
+
+Public Sub QH_Them(ByVal kieu As String, ByVal ten As String, ByVal fpath As String, ByVal lv As String)
+    QH_N = QH_N + 1
+    ReDim Preserve QH_Kieu(QH_N): ReDim Preserve QH_Ten(QH_N): ReDim Preserve QH_File(QH_N)
+    ReDim Preserve QH_Lv(QH_N): ReDim Preserve QH_Bat(QH_N)
+    QH_Kieu(QH_N) = kieu: QH_Ten(QH_N) = ten: QH_File(QH_N) = fpath
+    QH_Lv(QH_N) = lv: QH_Bat(QH_N) = True
+End Sub
+
+' Chen dong (vua them o cuoi) vao sau vi tri sau
+Public Sub QH_ChuyenCuoiToi(ByVal viTri As Long)
+    Dim i As Long
+    If viTri < 1 Or viTri >= QH_N Then Exit Sub
+    For i = QH_N To viTri + 2 Step -1
+        DoiCho i, i - 1
+    Next i
+End Sub
+
+Public Sub QH_Xoa(ByVal i As Long)
+    Dim k As Long
+    If i < 1 Or i > QH_N Then Exit Sub
+    For k = i To QH_N - 1
+        QH_Kieu(k) = QH_Kieu(k + 1): QH_Ten(k) = QH_Ten(k + 1): QH_File(k) = QH_File(k + 1)
+        QH_Lv(k) = QH_Lv(k + 1): QH_Bat(k) = QH_Bat(k + 1)
+    Next k
+    QH_N = QH_N - 1
+End Sub
+
+' Dong cuoi cung cua khoi nhom bat dau tai i (nhom + cac lop cua no)
+Public Function QH_CuoiKhoi(ByVal i As Long) As Long
+    Dim k As Long
+    k = i
+    Do While k < QH_N
+        If QH_Kieu(k + 1) = "N" Then Exit Do
+        k = k + 1
+    Loop
+    QH_CuoiKhoi = k
+End Function
+
+' Di chuyen dong i len (huong=-1) / xuong (+1). Tra ve vi tri moi.
+Public Function QH_DiChuyen(ByVal i As Long, ByVal huong As Long) As Long
+    Dim a As Long, b As Long, c As Long, d As Long, k As Long
+    QH_DiChuyen = i
+    If i < 1 Or i > QH_N Then Exit Function
+    If QH_Kieu(i) = "L" Then
+        If i + huong < 1 Or i + huong > QH_N Then Exit Function
+        DoiCho i, i + huong
+        QH_DiChuyen = i + huong
+        Exit Function
+    End If
+    ' nhom: doi cho ca khoi voi khoi ke ben
+    a = i: b = QH_CuoiKhoi(i)
+    If huong < 0 Then
+        If a = 1 Then Exit Function
+        c = a - 1
+        Do While c > 1
+            If QH_Kieu(c) = "N" Then Exit Do
+            c = c - 1
+        Loop
+        ' khoi [c..a-1] va [a..b] -> xoay
+        For k = 1 To b - a + 1
+            XoayLen c, a + k - 1
+        Next k
+        QH_DiChuyen = c
+    Else
+        If b = QH_N Then Exit Function
+        If QH_Kieu(b + 1) <> "N" Then Exit Function
+        d = QH_CuoiKhoi(b + 1)
+        For k = 1 To d - b
+            XoayLen a, b + k
+        Next k
+        QH_DiChuyen = a + (d - b)
+    End If
+End Function
+
+' dua dong j len vi tri c (cac dong c..j-1 lui xuong 1)
+Private Sub XoayLen(ByVal c As Long, ByVal j As Long)
+    Dim k As Long
+    For k = j To c + 1 Step -1
+        DoiCho k, k - 1
+    Next k
+End Sub
+
+Private Sub DoiCho(ByVal a As Long, ByVal b As Long)
+    Dim s As String, t As Boolean
+    s = QH_Kieu(a): QH_Kieu(a) = QH_Kieu(b): QH_Kieu(b) = s
+    s = QH_Ten(a): QH_Ten(a) = QH_Ten(b): QH_Ten(b) = s
+    s = QH_File(a): QH_File(a) = QH_File(b): QH_File(b) = s
+    s = QH_Lv(a): QH_Lv(a) = QH_Lv(b): QH_Lv(b) = s
+    t = QH_Bat(a): QH_Bat(a) = QH_Bat(b): QH_Bat(b) = t
+End Sub
+
+' Lop i dang hien that (lop bat VA nhom chua no bat)
+Public Function QH_HienThat(ByVal i As Long) As Boolean
+    Dim k As Long
+    If Not QH_Bat(i) Then Exit Function
+    For k = i - 1 To 1 Step -1
+        If QH_Kieu(k) = "N" Then QH_HienThat = QH_Bat(k): Exit Function
+    Next k
+    QH_HienThat = True
+End Function
+
+Public Function QH_ThieuFile(ByVal i As Long) As Boolean
+    If QH_Kieu(i) <> "L" Then Exit Function
+    If Len(QH_File(i)) = 0 Then Exit Function
+    QH_ThieuFile = (Len(Dir$(QH_File(i))) = 0)
+End Function
+
+'============================================================
+' AP DUNG VAO BAN VE DANG MO
+'============================================================
+Public Sub QH_ApDung()
+    Dim i As Long, k As String, dsFile As Object, f As Variant
+    Dim ca As Object, lvBat As Object, lvCo As Object, ten As Variant, att As Attachment
+    Dim hien As Boolean, coLv As Boolean, lv As Level, muon As Boolean, thieu As String
+    Set dsFile = CreateObject("Scripting.Dictionary")    ' LCase(file) -> file
+    Set ca = CreateObject("Scripting.Dictionary")        ' file co lop "ca file" dang bat
+    Set lvBat = CreateObject("Scripting.Dictionary")     ' file & vbTab & LCase(level) -> True
+    Set lvCo = CreateObject("Scripting.Dictionary")      ' level duoc nhac toi trong bo lop
+    For i = 1 To QH_N
+        If QH_Kieu(i) = "L" Then
+            k = LCase$(QH_File(i))
+            If Not dsFile.Exists(k) Then dsFile(k) = QH_File(i)
+            hien = QH_HienThat(i)
+            If Len(QH_Lv(i)) = 0 Then
+                If hien Then ca(k) = True
+            Else
+                For Each ten In Split(QH_Lv(i), "|")
+                    If Len(ten) > 0 Then
+                        lvCo(k & vbTab & LCase$(ten)) = True
+                        If hien Then lvBat(k & vbTab & LCase$(ten)) = True
+                    End If
+                Next ten
+            End If
+        End If
+    Next i
+
+    For Each f In dsFile.Keys
+        If Len(f) = 0 Then
+            ' level cua ban ve dang mo
+            For Each lv In ActiveDesignFile.Levels
+                If lvCo.Exists(vbTab & LCase$(lv.Name)) Then
+                    DatHienLevel lv, lvBat.Exists(vbTab & LCase$(lv.Name))
+                End If
+            Next lv
+            On Error Resume Next
+            ActiveDesignFile.Levels.Rewrite
+            On Error GoTo 0
+        Else
+            hien = ca.Exists(f) Or CoKhoaDau(lvBat, f & vbTab)
+            coLv = CoKhoaDau(lvCo, f & vbTab)
+            Set att = QH_TimThamChieu(dsFile(f))
+            If att Is Nothing And hien Then
+                If Len(Dir$(dsFile(f))) = 0 Then
+                    thieu = thieu & "  " & dsFile(f) & vbCrLf
+                Else
+                    Set att = QH_GanThamChieu(dsFile(f))
+                End If
+            End If
+            If Not att Is Nothing Then
+                On Error Resume Next
+                att.DisplayFlag = hien
+                If coLv And hien Then
+                    For Each lv In att.Levels
+                        If ca.Exists(f) Then
+                            muon = True
+                        ElseIf lvCo.Exists(f & vbTab & LCase$(lv.Name)) Then
+                            muon = lvBat.Exists(f & vbTab & LCase$(lv.Name))
+                        Else
+                            muon = True
+                        End If
+                        DatHienLevel lv, muon
+                    Next lv
+                    att.Levels.Rewrite
+                End If
+                att.Rewrite
+                Err.Clear
+                On Error GoTo 0
+            End If
+        End If
+    Next f
+    VeLaiView
+    If Len(thieu) > 0 Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng t" & ChrW(236) & "m th" & ChrW(7845) & "y file:" & vbCrLf & thieu, "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbExclamation
+    End If
+End Sub
+
+Private Function CoKhoaDau(ByVal d As Object, ByVal dau As String) As Boolean
+    Dim k As Variant
+    For Each k In d.Keys
+        If Left$(k, Len(dau)) = dau Then CoKhoaDau = True: Exit Function
+    Next k
+End Function
+
+Private Sub DatHienLevel(ByVal lv As Level, ByVal hien As Boolean)
+    Dim vi As Long, vw As View
+    On Error Resume Next
+    lv.IsDisplayed = hien
+    For vi = 1 To 8
+        Set vw = Nothing
+        Set vw = ActiveDesignFile.Views(vi)
+        If Not vw Is Nothing Then
+            If vw.IsOpen Then lv.IsDisplayedInView(vw) = hien
+        End If
+    Next vi
+    Err.Clear
+End Sub
+
+Private Sub VeLaiView()
+    Dim vi As Long, vw As View
+    On Error Resume Next
+    For vi = 1 To 8
+        Set vw = Nothing
+        Set vw = ActiveDesignFile.Views(vi)
+        If Not vw Is Nothing Then
+            If vw.IsOpen Then vw.Redraw
+        End If
+    Next vi
+    Err.Clear
+End Sub
+
+'--- tham chieu da gan cua file (so theo duong dan day du, roi theo ten file)
+Public Function QH_TimThamChieu(ByVal path As String) As Attachment
+    Dim att As Attachment, ten As String, full As String, an As String
+    If Len(path) = 0 Then Exit Function
+    ten = LCase$(QH_TenFile(path))
+    On Error Resume Next
+    For Each att In ActiveModelReference.Attachments
+        full = "": an = ""
+        full = att.DesignFile.FullName
+        an = att.AttachName
+        If StrComp(full, path, vbTextCompare) = 0 Or StrComp(an, path, vbTextCompare) = 0 Then
+            Set QH_TimThamChieu = att: Exit Function
+        End If
+    Next att
+    For Each att In ActiveModelReference.Attachments
+        an = ""
+        an = att.AttachName
+        If Len(an) > 0 Then
+            If LCase$(QH_TenFile(an)) = ten Then Set QH_TimThamChieu = att: Exit Function
+        End If
+    Next att
+    Err.Clear
+End Function
+
+Public Function QH_GanThamChieu(ByVal path As String) As Attachment
+    Dim att As Attachment, mota As String
+    mota = Left$(QH_TenFile(path), 60)
+    On Error Resume Next
+    Set att = ActiveModelReference.Attachments.AddCoincident(path, "", "", mota, True)
+    If att Is Nothing Then
+        DC_ThongBao "Kh" & ChrW(244) & "ng g" & ChrW(7855) & "n " & ChrW(273) & ChrW(432) & ChrW(7907) & "c tham chi" & ChrW(7871) & "u:" & vbCrLf & path & vbCrLf & Err.Description, "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbExclamation
+        Err.Clear
+        Exit Function
+    End If
+    Err.Clear
+    Set QH_GanThamChieu = att
+End Function
+
+'--- go tham chieu cua 1 file (khi xoa lop / go het)
+Public Sub QH_GoThamChieu(ByVal path As String)
+    Dim att As Attachment
+    Set att = QH_TimThamChieu(path)
+    If att Is Nothing Then Exit Sub
+    On Error Resume Next
+    ActiveModelReference.Attachments.Remove att
+    Err.Clear
+End Sub
+
+Public Sub QH_GoHet()
+    Dim i As Long, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    For i = 1 To QH_N
+        If QH_Kieu(i) = "L" And Len(QH_File(i)) > 0 Then
+            If Not d.Exists(LCase$(QH_File(i))) Then
+                d(LCase$(QH_File(i))) = True
+                QH_GoThamChieu QH_File(i)
+            End If
+        End If
+    Next i
+    VeLaiView
+End Sub
+
+' File con lop khac dung khong (tru dong i)
+Public Function QH_FileConDung(ByVal path As String, ByVal tru As Long) As Boolean
+    Dim i As Long
+    For i = 1 To QH_N
+        If i <> tru And QH_Kieu(i) = "L" Then
+            If StrComp(QH_File(i), path, vbTextCompare) = 0 Then QH_FileConDung = True: Exit Function
+        End If
+    Next i
+End Function
+
+'--- danh sach ten level cua file (gan tham chieu neu chua co); "" = ban ve dang mo
+Public Function QH_DanhSachLevel(ByVal path As String) As Collection
+    Dim kq As New Collection, lv As Level, att As Attachment
+    Set QH_DanhSachLevel = kq
+    On Error Resume Next
+    If Len(path) = 0 Then
+        For Each lv In ActiveDesignFile.Levels
+            kq.Add lv.Name
+        Next lv
+        Exit Function
+    End If
+    Set att = QH_TimThamChieu(path)
+    If att Is Nothing Then
+        If Len(Dir$(path)) = 0 Then Exit Function
+        Set att = QH_GanThamChieu(path)
+    End If
+    If att Is Nothing Then Exit Function
+    For Each lv In att.Levels
+        kq.Add lv.Name
+    Next lv
+    Err.Clear
+End Function
+
+'============================================================
+' TIEN ICH
+'============================================================
+' File khong con o duong dan cu -> tim cung ten trong thu muc bo lop
+Private Function TimLaiFile(ByVal path As String) As String
+    Dim thu As String
+    TimLaiFile = path
+    If Len(path) = 0 Then Exit Function
+    If Len(Dir$(path)) > 0 Then Exit Function
+    thu = Left$(QH_Path, InStrRev(QH_Path, "\"))
+    If Len(Dir$(thu & QH_TenFile(path))) > 0 Then TimLaiFile = thu & QH_TenFile(path)
+End Function
+
+Private Function QH_TenFile(ByVal path As String) As String
+    QH_TenFile = Mid$(path, InStrRev(path, "\") + 1)
+End Function
+
+Public Function QH_TenKhongDuoi(ByVal path As String) As String
+    Dim t As String
+    t = QH_TenFile(path)
+    If InStrRev(t, ".") > 1 Then t = Left$(t, InStrRev(t, ".") - 1)
+    QH_TenKhongDuoi = t
+End Function
+
+Private Function SachTab(ByVal s As String) As String
+    SachTab = Replace(Replace(Replace(s, vbTab, " "), vbCr, " "), vbLf, " ")
+End Function
+
+Private Function DocUtf8(ByVal path As String) As String
+    Dim st As Object
+    On Error GoTo Thoat
+    If Len(Dir$(path)) = 0 Then Exit Function
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.LoadFromFile path
+    DocUtf8 = st.ReadText(-1)
+    st.Close
+    Exit Function
+Thoat:
+    Err.Clear
+End Function
+
+Private Sub GhiUtf8(ByVal path As String, ByVal txt As String)
+    Dim st As Object, thu As String
+    On Error GoTo Thoat
+    thu = Left$(path, InStrRev(path, "\") - 1)
+    If Len(Dir$(thu, vbDirectory)) = 0 Then TaoThuMuc thu
+    Set st = CreateObject("ADODB.Stream")
+    st.Type = 2: st.Charset = "utf-8": st.Open
+    st.WriteText txt
+    st.SaveToFile path, 2
+    st.Close
+    Exit Sub
+Thoat:
+    DC_ThongBao "Kh" & ChrW(244) & "ng l" & ChrW(432) & "u " & ChrW(273) & ChrW(432) & ChrW(7907) & "c b" & ChrW(7897) & " l" & ChrW(7899) & "p: " & path & vbCrLf & Err.Description, "B" & ChrW(7843) & "ng l" & ChrW(7899) & "p quy ho" & ChrW(7841) & "ch", vbExclamation
+    Err.Clear
+End Sub
+
+Private Sub TaoThuMuc(ByVal thu As String)
+    Dim p As Long
+    On Error Resume Next
+    p = InStr(4, thu, "\")
+    Do While p > 0
+        If Len(Dir$(Left$(thu, p - 1), vbDirectory)) = 0 Then MkDir Left$(thu, p - 1)
+        p = InStr(p + 1, thu, "\")
+    Loop
+    If Len(Dir$(thu, vbDirectory)) = 0 Then MkDir thu
+    Err.Clear
+End Sub
+
+'--- hop thoai chon file Unicode. nhieu = chon nhieu file; phaiCo = file phai ton tai
+Public Function QH_ChonFile(ByVal tieuDe As String, ByVal loc As String, ByVal thuMucDau As String, _
+                            ByVal nhieu As Boolean, ByVal phaiCo As Boolean) As Collection
+    Dim ofn As QH_OFN, sBuf As String, sDir As String
+    Dim kq As New Collection, parts() As String, i As Long, thu As String, p As Long
+    Set QH_ChonFile = kq
+    sBuf = String$(65536, vbNullChar)
+    loc = Replace(loc, "|", vbNullChar) & vbNullChar & vbNullChar
+    sDir = thuMucDau & vbNullChar
+    ofn.lStructSize = LenB(ofn)
+    ofn.hwndOwner = QH_GetActiveWindow()
+    ofn.lpstrFilter = StrPtr(loc)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = StrPtr(sBuf)
+    ofn.nMaxFile = Len(sBuf)
+    ofn.lpstrTitle = StrPtr(tieuDe)
+    If Len(thuMucDau) > 0 Then ofn.lpstrInitialDir = StrPtr(sDir)
+    ofn.Flags = &H80000 Or &H4 Or &H8                     ' EXPLORER|HIDEREADONLY|NOCHANGEDIR
+    If nhieu Then ofn.Flags = ofn.Flags Or &H200          ' ALLOWMULTISELECT
+    If phaiCo Then ofn.Flags = ofn.Flags Or &H1000        ' FILEMUSTEXIST
+    If QH_GetOpenFileNameW(ofn) = 0 Then Exit Function
+    p = InStr(sBuf, vbNullChar & vbNullChar)
+    If p > 0 Then sBuf = Left$(sBuf, p - 1)
+    parts = Split(sBuf, vbNullChar)
+    If UBound(parts) < 0 Then Exit Function
+    If UBound(parts) = 0 Then
+        kq.Add parts(0)
+    Else
+        thu = parts(0)
+        If Right$(thu, 1) <> "\" Then thu = thu & "\"
+        For i = 1 To UBound(parts)
+            If Len(parts(i)) > 0 Then kq.Add thu & parts(i)
+        Next i
+    End If
+End Function
