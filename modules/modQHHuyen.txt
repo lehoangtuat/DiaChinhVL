@@ -1,0 +1,373 @@
+'============================================================
+' modQHHuyen - Phu quy hoach 2030 cap huyen len to ban do dang mo
+'   DC_QHHuyen : bam 1 lan = gan DGN quy hoach cua huyen chua to ban do
+'                (tham chieu trung toa do, ten logic QH2030_<Huyen>);
+'                bam lan nua = go ra (bat / tat).
+'   Du lieu: thu muc tren may chu (NAS) hoac may nay, ini QH_DGN, gom
+'            QH_RANH.txt (ranh huyen) + <Huyen>\<file>.dgn
+'   DC_KHHuyen : nhu tren cho ke hoach SDD (<thu>\KeHoach\<Huyen>\*.dgn,
+'                lay file ten lon nhat = nam moi nhat), ten logic KH_<Huyen>
+'   DC_QHHuyenThuMuc : ket noi du lieu QH&KH (chon thu muc goc).
+'   SUA 21/12: moi.  SUA 22/12: menu rieng "Quy hoach & Ke hoach" + ke hoach
+'============================================================
+Option Explicit
+
+Private Const QHH_TIEN As String = "QH2030_"
+Private Const KHH_TIEN As String = "KH_"
+Private Const KHH_THU As String = "KeHoach"
+Private Const QHH_RANH As String = "QH_RANH.txt"
+
+Private qN As Long
+Private qHuyen() As String
+Private qFile() As String
+Private qDT() As Double
+Private qX() As Variant
+Private qY() As Variant
+
+Private Function TieuDe() As String
+    TieuDe = "Quy ho" & ChrW(7841) & "ch & K" & ChrW(7871) & " ho" & ChrW(7841) & "ch"
+End Function
+
+'============================================================
+' LENH MENU
+'============================================================
+Public Sub DC_QHHuyen()
+    PhuLop False
+End Sub
+
+Public Sub DC_KHHuyen()
+    PhuLop True
+End Sub
+
+Private Sub PhuLop(ByVal keHoach As Boolean)
+    Dim thu As String, ds As Collection, h As Variant, nGan As Long, loi As String
+    Dim path As String, att As Attachment, ten As String, tien As String, loaiTen As String
+
+    If ActiveModelReference Is Nothing Then Exit Sub
+    If keHoach Then
+        tien = KHH_TIEN: loaiTen = "k" & ChrW(7871) & " ho" & ChrW(7841) & "ch s" & ChrW(7917) & " d" & ChrW(7909) & "ng " & ChrW(273) & ChrW(7845) & "t"
+    Else
+        tien = QHH_TIEN: loaiTen = "quy ho" & ChrW(7841) & "ch 2030"
+    End If
+
+    ' Da phu -> go ra (bat/tat)
+    If GoHet(tien) > 0 Then
+        VeLai
+        DC_ThongBao ChrW(272) & ChrW(227) & " t" & ChrW(7855) & "t b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " " & loaiTen & ".", TieuDe()
+        Exit Sub
+    End If
+
+    thu = ThuMucDuLieu(False)
+    If Len(thu) = 0 Then Exit Sub
+    If Not DocRanh(thu) Then Exit Sub
+
+    Set ds = HuyenCuaTo()
+    If ds.Count = 0 Then
+        ten = ChonHuyenTay()
+        If Len(ten) = 0 Then Exit Sub
+        ds.Add ten
+    End If
+
+    For Each h In ds
+        If keHoach Then
+            path = FileKeHoach(thu, CStr(h))
+        Else
+            path = FileCuaHuyen(thu, CStr(h))
+        End If
+        If Len(path) = 0 Then
+            If keHoach Then
+                loi = loi & vbCrLf & h & ": ch" & ChrW(432) & "a c" & ChrW(243) & " file DGN trong " & thu & "\" & KHH_THU & "\" & h
+            Else
+                loi = loi & vbCrLf & h & ": kh" & ChrW(244) & "ng th" & ChrW(7845) & "y file DGN trong " & thu & "\" & h
+            End If
+        Else
+            Set att = Nothing
+            On Error Resume Next
+            Set att = ActiveModelReference.Attachments.AddCoincident(path, "", tien & h, Left$(TenFile(path), 60), True)
+            If att Is Nothing Then
+                loi = loi & vbCrLf & h & ": " & Err.Description & vbCrLf & "   " & path
+            Else
+                att.Rewrite
+                nGan = nGan + 1
+            End If
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next h
+
+    VeLai
+    If Len(loi) > 0 Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " ph" & ChrW(7911) & " " & nGan & " huy" & ChrW(7879) & "n (" & loaiTen & "). L" & ChrW(7895) & "i:" & loi, TieuDe(), vbExclamation
+    ElseIf nGan > 0 Then
+        DC_ThongBao ChrW(272) & ChrW(227) & " ph" & ChrW(7911) & " b" & ChrW(7843) & "n " & ChrW(273) & ChrW(7891) & " " & loaiTen & ": " & NoiDs(ds) & vbCrLf & vbCrLf & _
+            "B" & ChrW(7845) & "m l" & ChrW(7841) & "i m" & ChrW(7909) & "c n" & ChrW(224) & "y " & ChrW(273) & ChrW(7875) & " t" & ChrW(7855) & "t. B" & ChrW(7853) & "t/t" & ChrW(7855) & "t t" & ChrW(7915) & "ng level: b" & ChrW(7843) & "ng Reference (tham chi" & ChrW(7871) & "u) " & tien & "...", TieuDe()
+    End If
+End Sub
+
+Public Sub DC_QHHuyenThuMuc()
+    Dim s As String
+    s = ThuMucDuLieu(True)
+    If Len(s) > 0 Then
+        If DocRanh(s) Then
+            DC_ThongBao ChrW(272) & ChrW(227) & " k" & ChrW(7871) & "t n" & ChrW(7889) & "i d" & ChrW(7919) & " li" & ChrW(7879) & "u QH&KH:" & vbCrLf & s & vbCrLf & vbCrLf & TinhTrang(s), TieuDe()
+        End If
+    End If
+End Sub
+
+'============================================================
+' THU MUC DU LIEU (ini QH_DGN)
+'============================================================
+Private Function ThuMucDuLieu(ByVal hoiLai As Boolean) As String
+    Dim s As String
+    s = DC_DocCauHinh("QH_DGN", "")
+    If Not hoiLai And Len(s) > 0 Then
+        If CoFile(s & "\" & QHH_RANH) Then ThuMucDuLieu = s: Exit Function
+        DC_ThongBao "Kh" & ChrW(244) & "ng m" & ChrW(7903) & " " & ChrW(273) & ChrW(432) & ChrW(7907) & "c th" & ChrW(432) & " m" & ChrW(7909) & "c quy ho" & ChrW(7841) & "ch:" & vbCrLf & s & vbCrLf & vbCrLf & _
+            "Ki" & ChrW(7875) & "m tra m" & ChrW(225) & "y ch" & ChrW(7911) & " (NAS) " & ChrW(273) & ChrW(227) & " b" & ChrW(7853) & "t v" & ChrW(224) & " m" & ChrW(7841) & "ng LAN, ho" & ChrW(7863) & "c ch" & ChrW(7885) & "n l" & ChrW(7841) & "i th" & ChrW(432) & " m" & ChrW(7909) & "c.", TieuDe(), vbExclamation
+    End If
+    s = ChonThuMuc("Ch" & ChrW(7885) & "n th" & ChrW(432) & " m" & ChrW(7909) & "c d" & ChrW(7919) & " li" & ChrW(7879) & "u QH&KH (c" & ChrW(243) & " file QH_RANH.txt), vd \\192.168.14.2\...", s)
+    If Len(s) = 0 Then Exit Function
+    If Right$(s, 1) = "\" Then s = Left$(s, Len(s) - 1)
+    If Not CoFile(s & "\" & QHH_RANH) Then
+        DC_ThongBao "Th" & ChrW(432) & " m" & ChrW(7909) & "c n" & ChrW(224) & "y kh" & ChrW(244) & "ng c" & ChrW(243) & " file " & QHH_RANH & ":" & vbCrLf & s, TieuDe(), vbExclamation
+        Exit Function
+    End If
+    DC_GhiCauHinh "QH_DGN", s
+    ThuMucDuLieu = s
+End Function
+
+Private Function ChonThuMuc(ByVal tieu As String, ByVal dau As String) As String
+    Dim sh As Object, f As Object
+    On Error Resume Next
+    Set sh = CreateObject("Shell.Application")
+    If Len(dau) > 0 Then
+        Set f = sh.BrowseForFolder(0, tieu, &H41, dau)
+    Else
+        Set f = sh.BrowseForFolder(0, tieu, &H41)
+    End If
+    If Not f Is Nothing Then ChonThuMuc = f.Self.path
+    Err.Clear
+End Function
+
+Private Function CoFile(ByVal p As String) As Boolean
+    On Error Resume Next
+    CoFile = (Len(Dir$(p)) > 0)
+    Err.Clear
+End Function
+
+'============================================================
+' RANH HUYEN
+'============================================================
+Private Function DocRanh(ByVal thu As String) As Boolean
+    Dim fn As Integer, s As String, a() As String, c() As String, i As Long, k As Long
+    Dim xs() As Double, ys() As Double
+    qN = 0
+    fn = FreeFile
+    On Error GoTo LOI
+    Open thu & "\" & QHH_RANH For Input As #fn
+    Do While Not EOF(fn)
+        Line Input #fn, s
+        If Len(s) > 0 And Left$(s, 1) <> "#" Then
+            a = Split(s, vbTab)
+            If UBound(a) >= 3 Then
+                c = Split(Trim$(a(3)), " ")
+                k = (UBound(c) + 1) \ 2
+                If k >= 3 Then
+                    qN = qN + 1
+                    ReDim Preserve qHuyen(1 To qN): ReDim Preserve qFile(1 To qN)
+                    ReDim Preserve qDT(1 To qN): ReDim Preserve qX(1 To qN): ReDim Preserve qY(1 To qN)
+                    qHuyen(qN) = a(0): qFile(qN) = a(1): qDT(qN) = Val(a(2))
+                    ReDim xs(1 To k): ReDim ys(1 To k)
+                    For i = 1 To k
+                        xs(i) = Val(c(2 * i - 2)): ys(i) = Val(c(2 * i - 1))
+                    Next i
+                    qX(qN) = xs: qY(qN) = ys
+                End If
+            End If
+        End If
+    Loop
+    Close #fn
+    DocRanh = (qN > 0)
+    If qN = 0 Then DC_ThongBao "File ranh huy" & ChrW(7879) & "n r" & ChrW(7895) & "ng: " & thu & "\" & QHH_RANH, TieuDe(), vbExclamation
+    Exit Function
+LOI:
+    DC_ThongBao "Kh" & ChrW(244) & "ng " & ChrW(273) & ChrW(7885) & "c " & ChrW(273) & ChrW(432) & ChrW(7907) & "c " & thu & "\" & QHH_RANH & vbCrLf & Err.Description, TieuDe(), vbExclamation
+    On Error Resume Next
+    Close #fn
+End Function
+
+' Diem trong da giac (ray casting)
+Private Function TrongVung(ByVal j As Long, ByVal x As Double, ByVal y As Double) As Boolean
+    Dim xs() As Double, ys() As Double, i As Long, k As Long, n As Long, ben As Boolean
+    xs = qX(j): ys = qY(j): n = UBound(xs)
+    k = n
+    For i = 1 To n
+        If (ys(i) > y) <> (ys(k) > y) Then
+            If x < (xs(k) - xs(i)) * (y - ys(i)) / (ys(k) - ys(i)) + xs(i) Then ben = Not ben
+        End If
+        k = i
+    Next i
+    TrongVung = ben
+End Function
+
+' Huyen nho nhat chua diem (TP Tra Vinh nam trong Chau Thanh)
+Private Function HuyenTaiDiem(ByVal x As Double, ByVal y As Double) As String
+    Dim j As Long, best As Long
+    For j = 1 To qN
+        If TrongVung(j, x, y) Then
+            If best = 0 Then
+                best = j
+            ElseIf qDT(j) < qDT(best) Then
+                best = j
+            End If
+        End If
+    Next j
+    If best > 0 Then HuyenTaiDiem = qHuyen(best)
+End Function
+
+' Cac huyen to ban do dang mo cham vao (tam + 4 goc thu nho 10% + tam view)
+Private Function HuyenCuaTo() As Collection
+    Dim kq As New Collection, d As Object, r As Range3d, ok As Boolean
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, dx As Double, dy As Double
+    Dim px(1 To 6) As Double, py(1 To 6) As Double, i As Long, h As String, np As Long
+    Set d = CreateObject("Scripting.Dictionary")
+    Set HuyenCuaTo = kq
+
+    On Error Resume Next
+    r = ActiveModelReference.Range(False)
+    ok = (Err.Number = 0)
+    Err.Clear
+    On Error GoTo 0
+    If ok Then
+        x1 = r.Low.X: y1 = r.Low.Y: x2 = r.High.X: y2 = r.High.Y
+        If x2 - x1 <= 0 Or x2 - x1 > 50000 Or y2 - y1 > 50000 Then ok = False
+    End If
+    If ok Then
+        dx = (x2 - x1) * 0.1: dy = (y2 - y1) * 0.1
+        px(1) = (x1 + x2) / 2: py(1) = (y1 + y2) / 2
+        px(2) = x1 + dx: py(2) = y1 + dy
+        px(3) = x2 - dx: py(3) = y1 + dy
+        px(4) = x2 - dx: py(4) = y2 - dy
+        px(5) = x1 + dx: py(5) = y2 - dy
+        np = 5
+    End If
+    If TamView(px(np + 1), py(np + 1)) Then np = np + 1
+
+    For i = 1 To np
+        h = HuyenTaiDiem(px(i), py(i))
+        If Len(h) > 0 Then
+            If Not d.Exists(h) Then d(h) = True: kq.Add h
+        End If
+    Next i
+End Function
+
+Private Function TamView(ByRef x As Double, ByRef y As Double) As Boolean
+    Dim vw As View, p As Point3d
+    On Error Resume Next
+    Set vw = CommandState.LastView
+    If vw Is Nothing Then Set vw = ActiveDesignFile.Views(1)
+    If vw Is Nothing Then Exit Function
+    p = vw.Center
+    If Err.Number = 0 Then x = p.X: y = p.Y: TamView = True
+    Err.Clear
+End Function
+
+Private Function ChonHuyenTay() As String
+    Dim s As String, i As Long, t As String
+    For i = 1 To qN
+        t = t & i & ". " & qHuyen(i) & vbCrLf
+    Next i
+    s = InputBox("To ban do khong nam trong huyen nao cua file ranh (sai he toa do?)." & vbCrLf & _
+                 "Chon so huyen de phu:" & vbCrLf & vbCrLf & t, "Quy hoach & Ke hoach", "")
+    i = Val(s)
+    If i >= 1 And i <= qN Then ChonHuyenTay = qHuyen(i)
+End Function
+
+Private Function FileCuaHuyen(ByVal thu As String, ByVal h As String) As String
+    Dim j As Long, p As String, f As String
+    For j = 1 To qN
+        If StrComp(qHuyen(j), h, vbTextCompare) = 0 Then
+            p = thu & "\" & qFile(j)
+            If CoFile(p) Then FileCuaHuyen = p: Exit Function
+            Exit For
+        End If
+    Next j
+    ' khong co ten trong ranh -> file .dgn dau tien trong thu muc huyen
+    On Error Resume Next
+    f = Dir$(thu & "\" & h & "\*.dgn")
+    If Len(f) > 0 Then FileCuaHuyen = thu & "\" & h & "\" & f
+    Err.Clear
+End Function
+
+'============================================================
+' THAM CHIEU
+'============================================================
+Private Function GoHet(ByVal tien As String) As Long
+    Dim i As Long, att As Attachment, ln As String, n As Long
+    On Error Resume Next
+    For i = ActiveModelReference.Attachments.Count To 1 Step -1
+        Set att = Nothing
+        Set att = ActiveModelReference.Attachments(i)
+        If Not att Is Nothing Then
+            ln = ""
+            ln = att.LogicalName
+            If StrComp(Left$(ln, Len(tien)), tien, vbTextCompare) = 0 Then
+                ActiveModelReference.Attachments.Remove att
+                n = n + 1
+            End If
+        End If
+    Next i
+    Err.Clear
+    GoHet = n
+End Function
+
+Private Sub VeLai()
+    Dim vi As Long, vw As View
+    On Error Resume Next
+    For vi = 1 To 8
+        Set vw = Nothing
+        Set vw = ActiveDesignFile.Views(vi)
+        If Not vw Is Nothing Then
+            If vw.IsOpen Then vw.Redraw
+        End If
+    Next vi
+    Err.Clear
+End Sub
+
+Private Function NoiDs(ByVal ds As Collection) As String
+    Dim h As Variant, s As String
+    For Each h In ds
+        If Len(s) > 0 Then s = s & ", "
+        s = s & h
+    Next h
+    NoiDs = s
+End Function
+
+' File ke hoach moi nhat cua huyen: <thu>\KeHoach\<Huyen>\*.dgn, ten lon nhat
+Private Function FileKeHoach(ByVal thu As String, ByVal h As String) As String
+    Dim f As String, best As String, d As String
+    d = thu & "\" & KHH_THU & "\" & h
+    On Error Resume Next
+    f = Dir$(d & "\*.dgn")
+    Do While Len(f) > 0
+        If StrComp(f, best, vbTextCompare) > 0 Then best = f
+        f = Dir$()
+    Loop
+    Err.Clear
+    If Len(best) > 0 Then FileKeHoach = d & "\" & best
+End Function
+
+Private Function TenFile(ByVal p As String) As String
+    TenFile = Mid$(p, InStrRev(p, "\") + 1)
+End Function
+
+' Huyen nao co file QH / KH
+Private Function TinhTrang(ByVal thu As String) As String
+    Dim j As Long, s As String, q As String, k As String
+    For j = 1 To qN
+        q = IIf(Len(FileCuaHuyen(thu, qHuyen(j))) > 0, "QH", "--")
+        k = IIf(Len(FileKeHoach(thu, qHuyen(j))) > 0, "KH", "--")
+        s = s & "  " & q & "  " & k & "   " & qHuyen(j) & vbCrLf
+    Next j
+    TinhTrang = s & vbCrLf & "K" & ChrW(7871) & " ho" & ChrW(7841) & "ch " & ChrW(273) & ChrW(7863) & "t " & ChrW(7903) & ": " & thu & "\" & KHH_THU & "\<Huyen>\*.dgn"
+End Function
