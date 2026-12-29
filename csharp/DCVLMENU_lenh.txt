@@ -1,0 +1,137 @@
+﻿# DCVLMENU - danh sách lệnh của menu C# (UTF-8). Sửa file này trong thư mục bin\ rồi gõ key-in: DCVLMENU NAPLAI
+# Mỗi dòng:  Tab | Chữ trên menu | Lệnh | Hướng dẫn (hiện khi rê chuột vào lệnh)
+# Lệnh:
+#   RUN Module.Sub     -> vba run [DiaChinhVL]Module.Sub          (Sub không tham số)
+#   MA <MÃ>            -> vba execute [DiaChinhVL] modMenuDC.DC_ChayLenh "<MÃ>"   (mã giống menu VBA cũ)
+#   KEYIN <key-in>     -> gửi nguyên key-in
+#   CS <TÊN>           -> chức năng đã chuyển sang C# (key-in DCVLMENU LENH <TÊN>), không cần VBA
+# Dòng đặc biệt:
+#   Tab | # Tên menu con       mở MENU CON (các dòng sau nằm trong menu con này)
+#   Tab | -                    vạch ngăn + đóng menu con (dòng sau trở về menu chính)
+#   Tab | @TYLE | 200,500,...  các lệnh đặt tỷ lệ bản đồ (CS TY:n)
+#   Tab | @QUYDINHLOP          tự tạo lệnh biên tập từ C:\DiaChinhVL\QuyDinhLop.txt (CS BT:<mã>)
+# Tab NHANH = thanh nút nhanh (dòng 2).
+# Trong hướng dẫn: viết \n để xuống dòng.
+DUAN=DiaChinhVL
+
+NHANH|Topology|CS TOPO|[C#] Tạo Topology / CSDL thửa đất.\nTạo vùng thửa từ ranh khép kín, gán số thửa, diện tích, ghi dữ liệu thửa.\nNên chạy Tìm lỗi trước để ranh khép kín.
+NHANH|Tìm lỗi|CS TIMLOI|[C#] Tự động tìm, sửa lỗi ranh thửa:\nđường chưa bắt điểm, hở, chồng, thừa đoạn...\nChạy trước khi tạo Topology.
+NHANH|Gán TT|CS GANTT|[C#] Gán thông tin cho thửa đất từ nhãn:\nsố thửa, loại đất, diện tích, chủ sử dụng, địa chỉ...\nĐọc nhãn nằm trong thửa rồi ghi vào dữ liệu thửa.
+NHANH|Bảng DL|CS BANGDL|[C#] Bảng dữ liệu thửa đất.\nXem, sửa, tìm thửa; bấm tiêu đề cột để sắp xếp; xuất Excel.
+NHANH|Trích lục|CS TRICHLUC|[C#] Trích lục thửa đất theo mẫu TT26:\ntrích lục bản đồ, tách thửa, hợp thửa, phiếu đo đạc chỉnh lý.\nChọn thửa → chọn mẫu → xuất bản vẽ.
+NHANH|Vệ tinh|CS VETINH|[C#] Xem bản đồ trên ảnh vệ tinh.\nChọn tỉnh / kinh tuyến trục (VN-2000) trước, rồi mở bản đồ trên nền ảnh vệ tinh.
+NHANH|Số hóa|CS SOHOA|[C#] Số hóa bản đồ giấy từ ảnh quét (TIF, RLE, PNG, JPG):\n1 Dựng ranh → 2 Nhận diện nhãn (loại đất, số thửa, diện tích) → Duyệt nhãn → 3 Vẽ vào bản vẽ.\nKết quả là bản nháp, cần rà lại rồi mới Tìm lỗi / Tạo Topology. Sai: key-in undo mark
+
+Hệ thống|Thiết lập đơn vị hành chính...|CS DONVIHC|Chọn tỉnh, huyện, xã của bản đồ đang làm.\nDùng để ghi vào trích lục, nhãn, báo cáo.
+Hệ thống|-
+Hệ thống|Thiết lập mặc định (nét 0, Times New Roman)|CS MACDINH|Đặt về mặc định: Line Style 0, Weight 0, font Times New Roman.
+Hệ thống|Mở thư mục dữ liệu (C:\DiaChinhVL)|CS THUMUC|Mở thư mục C:\DiaChinhVL (mẫu, CSDL, cấu hình) trong File Explorer.
+Hệ thống|-
+Hệ thống|# Kho bản đồ SVN
+Hệ thống|Trạng thái tờ đang mở|MA SVNTT|[VBA - chưa chuyển C#] Tờ đang mở có bản mới hơn trên SVN không, có sửa chưa gửi không, ai đang giữ khóa.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Lấy tờ mới nhất|MA SVNCN|[VBA - chưa chuyển C#] Lưu file, svn update tờ đang mở rồi mở lại tờ.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Lấy mới cả thư mục (xã)|MA SVNCNT|[VBA - chưa chuyển C#] svn update cả thư mục chứa tờ đang mở.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Nhận sửa tờ này (khóa)|MA SVNKHOA|[VBA - chưa chuyển C#] svn lock tờ đang mở; báo nếu người khác đang giữ khóa.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Gửi lên SVN (kiểm tra TW trước)|MA SVNGUI|[VBA - chưa chuyển C#] Chạy Kiểm tra gửi TW, báo số lỗi, hỏi lại, nhập ghi chú (không dấu), svn commit và trả khóa.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Trả khóa (không gửi)|MA SVNMO|[VBA - chưa chuyển C#] svn unlock tờ đang mở.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|Lịch sử tờ|MA SVNLS|[VBA - chưa chuyển C#] 12 lần sửa gần nhất của tờ đang mở.\nCần svn.exe (TortoiseSVN) và tờ DGN nằm trong thư mục đã checkout, đường dẫn không có dấu cách.
+Hệ thống|-
+Hệ thống|Mở menu VBA cũ|RUN modMoGiaoDien.DC_MoGiaoDien|Mở menu Địa Chính VL bản VBA cũ (vẫn dùng song song).
+Hệ thống|Nạp lại danh sách lệnh|KEYIN DCVLMENU NAPLAI|Đọc lại file DCVLMENU_lenh.txt sau khi sửa (không cần Build lại).
+
+Bản đồ|# Xử lý số liệu trị đo
+Bản đồ|Hiển thị trị đo tọa độ|CS TDTOADO|[C#] Ghi tọa độ X, Y lên các đỉnh thửa đang chọn.
+Bản đồ|Hiển thị trị đo góc cạnh|CS TDGOCCANH|[C#] Ghi chiều dài và phương vị từng cạnh của thửa đang chọn.
+Bản đồ|Triển điểm từ file (Tên X Y H)|CS TRIENDIEM|[C#] Đọc file txt/csv mỗi dòng: Tên X Y [H] → vẽ vòng tròn + tên điểm (+ độ cao), tự nhận X/Y đảo, zoom tới vùng điểm.
+Bản đồ|Triển điểm mia (file tọa độ)|CS TRIENDS|[C#] Triển điểm đo (điểm mia) từ file tọa độ lên bản vẽ.\nB1: Chọn tệp, khai báo cột (tự đoán X/Y/H) và dấu phân cách.\nB2: Xem dữ liệu.  B3: Chọn level, cỡ chữ, ký hiệu rồi Vẽ điểm.\nX = Bắc, Y = Đông. Sai: key-in undo mark.
+Bản đồ|-
+Bản đồ|Số hóa bản đồ từ ảnh quét...|CS SOHOA|[C#] Số hóa bản đồ giấy từ ảnh quét (TIF, RLE, PNG, JPG):\n1 Dựng ranh → 2 Nhận diện nhãn (loại đất, số thửa, diện tích) → Duyệt nhãn → 3 Vẽ vào bản vẽ.\nKết quả là bản nháp, cần rà lại rồi mới Tìm lỗi / Tạo Topology. Sai: key-in undo mark
+Bản đồ|# Tạo Topology thửa đất
+Bản đồ|Tự động tìm, sửa lỗi|CS TIMLOI|[C#] Tự động tìm, sửa lỗi ranh thửa (hở, chồng, chưa bắt điểm).
+Bản đồ|Tìm cạnh thửa quá ngắn|CS CANHNGAN|[C#] Tìm và đánh dấu các cạnh thửa ngắn hơn ngưỡng cho phép (thường là lỗi vẽ).
+Bản đồ|Làm tròn số lẻ tọa độ|CS LAMTRON|[C#] Làm tròn tọa độ đỉnh line / linestring / shape để các đỉnh trùng khít nhau.
+Bản đồ|Tìm góc nhỏ, điểm thẳng hàng|CS GOCNHO|[C#] Tìm góc nhọn bất thường và điểm thừa nằm thẳng hàng trên ranh thửa.
+Bản đồ|Tạo Topology thửa đất|CS TOPO|[C#] Tạo vùng thửa từ ranh khép kín, tính diện tích, ghi dữ liệu thửa.
+Bản đồ|-
+Bản đồ|Tạo Topology / CSDL|CS TOPO|[C#] Tạo Topology và cơ sở dữ liệu thửa đất (CSDL lưu ở C:\DiaChinhVL\CSDL).
+Bản đồ|Tìm lỗi|CS TIMLOI|[C#] Tự động tìm, sửa lỗi ranh thửa trước khi tạo Topology.
+Bản đồ|Kiểm tra vùng thửa (giao nộp TW)|MA KTVUNG|[VBA - chưa chuyển C#] Kiểm tra mỗi vùng có đúng 1 số thửa / 1 loại đất / 1 diện tích theo quy tắc TW;\nđánh dấu lỗi, dò đầu ranh lệch, trùng số thửa, điền bảng, vẽ lại ranh, phân nhãn theo thửa.
+Bản đồ|-
+Bản đồ|Gán thông tin|CS GANTT|[C#] Gán thông tin cho thửa đất từ nhãn:\nsố thửa, loại đất, diện tích, chủ sử dụng...
+Bản đồ|Bảng dữ liệu|CS BANGDL|[C#] Xem, sửa, sắp xếp dữ liệu thửa đất (CSDL theo tên file DGN).\nBấm 1 dòng: zoom + viền đỏ thửa. Sửa ô dưới → Ghi vào CSDL (Enter).\nXuất Excel / Nạp Excel để sửa nhiều thửa. Lần ghi đầu tự sao lưu file .bak.\nNạp POL: đọc file .pol của FAMIS (MicroStation V7) vào CSDL.
+Bản đồ|Vẽ nhãn thửa...|CS VENHAN|[C#] Vẽ nhãn thửa theo TT26:\nloại đất bên trái, số thửa (trên) / diện tích (dưới), có gạch ngang.
+
+Biên tập|# Tỷ lệ bản đồ
+Biên tập|@TYLE|200,500,1000,2000,5000,10000
+Biên tập|-
+Biên tập|@QUYDINHLOP
+Biên tập|-
+Biên tập|Quy định lớp (level, màu, nét, cỡ chữ)...|CS QDLOP|Mở file quy định lớp (QuyDinhLop.txt) bằng Notepad để sửa level, màu, nét, cỡ chữ cho từng đối tượng.
+Biên tập|-
+Biên tập|Gán thông tin từ nhãn vào CSDL|CS GANNHAN|[C#] Đọc chữ trên các level (số thửa, tờ, loại đất, chủ, địa chỉ) → gán cho thửa chứa chữ đó → lưu CSDL (+ CSV). Xong mở Vẽ nhãn thửa.
+Biên tập|Xóa nhãn / tâm thửa theo level|CS XOANHAN|[C#] Xóa chữ + tâm thửa (khối TAMTHUA) trên các level. Sai: undo mark
+Biên tập|-
+Biên tập|Chia đoạn tại giao điểm (cắt nét ranh)|CS CHIADOAN|[C#] Cắt các đường ranh tại giao điểm để mỗi cạnh thửa là một đoạn riêng.
+
+Kiểm kê|# Đặt tỷ lệ
+Kiểm kê|@TYLE|200,500,1000,2000,5000,10000,25000,50000
+Kiểm kê|# Bảng màu sử dụng khi tô
+Kiểm kê|Tô theo chỉ số bảng màu|CS KKMAU0|[C#] Tô màu khoanh đất theo chỉ số bảng màu MicroStation.
+Kiểm kê|Tô theo chỉ số màu RGB|CS KKMAU1|[C#] Tô màu khoanh đất theo màu RGB chuẩn (TT 08/2024).
+Kiểm kê|-
+Kiểm kê|# Tạo lập bản đồ kiểm kê
+Kiểm kê|Tự động tìm, sửa lỗi khoanh đất|CS TIMLOI|[C#] Tự động tìm, sửa lỗi ranh khoanh đất (hở, chồng, chưa bắt điểm).
+Kiểm kê|Làm tròn số lẻ tọa độ đỉnh ranh|CS LAMTRON|[C#] Làm tròn tọa độ đỉnh ranh để các đỉnh trùng khít nhau.
+Kiểm kê|Tạo Topology bản đồ kiểm kê|CS TOPO|[C#] Tạo vùng khoanh đất từ ranh khép kín, tính diện tích.
+Kiểm kê|Khoanh đất TT 08/2024 (tạo khoanh, đánh số, vẽ nhãn)|MA KK08|[VBA - chưa chuyển C#] Tạo khoanh đất từ bản đồ địa chính, đánh số thứ tự khoanh (zíc zắc), vẽ nhãn khoanh theo TT 08/2024.
+Kiểm kê|# Thông tin bản đồ kiểm kê
+Kiểm kê|Gán thông tin khoanh đất từ nhãn|CS GANTT|[C#] Đọc nhãn trong khoanh đất rồi ghi vào dữ liệu khoanh (mã loại đất, đối tượng...).
+Kiểm kê|Quản lý thông tin khoanh đất|CS BANGDL|[C#] Bảng dữ liệu khoanh đất: xem, sửa, tìm, xuất Excel.
+Kiểm kê|# Trình bày bản đồ kiểm kê
+Kiểm kê|Xuất Polygon cho từng khoanh đất|CS KKPOLY|[C#] Tạo vùng (polygon) riêng cho từng khoanh đất để tô màu, xuất dữ liệu.
+Kiểm kê|-
+Kiểm kê|# Biểu thống kê, kiểm kê (TT 08/2024)
+Kiểm kê|Biểu 01/TKKK - Tổng hợp diện tích đất đai|MA KKB01|[VBA - chưa chuyển C#] Xuất Biểu 01/TKKK từ dữ liệu khoanh đất.
+Kiểm kê|Biểu 02/TKKK - Đối tượng sử dụng, quản lý|MA KKB02|[VBA - chưa chuyển C#] Xuất Biểu 02/TKKK (theo khoanh).
+Kiểm kê|Biểu 03/TKKK - Theo đơn vị hành chính|MA KKB03|[VBA - chưa chuyển C#] Xuất Biểu 03/TKKK.
+Kiểm kê|Biểu 04/TKKK - Cơ cấu diện tích|MA KKB04|[VBA - chưa chuyển C#] Xuất Biểu 04/TKKK.
+Kiểm kê|Biểu 05/TKKK - Chu chuyển diện tích (khung)|MA KKB05|[VBA - chưa chuyển C#] Xuất khung Biểu 05/TKKK.
+Kiểm kê|Biểu 06/TKKKQPAN - Đất quốc phòng, an ninh|MA KKB06|[VBA - chưa chuyển C#] Xuất Biểu 06/TKKKQPAN.
+Kiểm kê|Danh sách khoanh đất (Phụ lục III)|MA KKBPL3|[VBA - chưa chuyển C#] Xuất danh sách khoanh đất (Phụ lục III).
+Kiểm kê|-
+Kiểm kê|Xuất khoanh đất sang GML (TK Online)|MA KKGML|[VBA - chưa chuyển C#] Xuất khoanh đất sang file GML để nộp lên phần mềm thống kê, kiểm kê trực tuyến.
+Kiểm kê|-
+Kiểm kê|# Bản đồ hiện trạng sử dụng đất
+Kiểm kê|Tô màu bản đồ hiện trạng (TT 08/2024)|CS KKTOMAU|[C#] Tô màu khoanh đất theo loại đất, bảng màu TT 08/2024.
+
+Tiện ích|Trích lục thửa đất|CS TRICHLUC|[C#] Trích lục thửa đất theo mẫu TT26 (trích lục, tách thửa, hợp thửa, phiếu chỉnh lý).
+Tiện ích|-
+Tiện ích|Xem bản đồ trên ảnh vệ tinh|CS VETINH|[C#] Chọn tỉnh / kinh tuyến trục rồi xem bản đồ trên nền ảnh vệ tinh.
+Tiện ích|Mở bằng Google Earth Pro (KML)|CS GEARTH|[C#] Xuất bản đồ ra KML và mở bằng Google Earth Pro.
+Tiện ích|-
+Tiện ích|Bật tất cả các lớp|CS BATLOP|[C#] Bật (hiện) tất cả các level.
+Tiện ích|Tắt tất cả các lớp|CS TATLOP|[C#] Tắt tất cả các level (trừ level đang làm việc).
+Tiện ích|Bật lớp đối tượng chọn (chỉ hiện lớp đó)|CS BATLOPCHON|[C#] Chọn đối tượng trước → chỉ hiện các level của đối tượng đó, tắt các level khác.
+Tiện ích|Tắt lớp đối tượng chọn|CS TATLOPCHON|[C#] Chọn đối tượng trước → tắt các level của đối tượng đó.
+Tiện ích|-
+Tiện ích|Chọn theo thuộc tính đối tượng chọn|CS CHONTT|[C#] Chọn mẫu 1 đối tượng → chọn tất cả đối tượng cùng loại, level, màu, kiểu nét, độ dày.
+Tiện ích|Xóa theo thuộc tính đối tượng chọn|CS XOATT|[C#] Chọn mẫu 1 đối tượng → xóa tất cả đối tượng cùng loại, level, màu, kiểu nét, độ dày.
+Tiện ích|Chọn lớp theo đối tượng chọn|CS CHONLOP|[C#] Chọn mẫu 1 đối tượng → chọn tất cả đối tượng cùng level.
+Tiện ích|Xóa lớp đối tượng được chọn|CS XOALOP|[C#] Chọn mẫu 1 đối tượng → xóa tất cả đối tượng cùng level.
+Tiện ích|Tách lớp nhãn (loại đất / số thửa / diện tích)|CS TACHLOP|[C#] Có cả Phá chữ gộp, Phá khối chữ, xử lý nhiều tờ. Tách nhãn gộp thành từng phần (loại đất, số thửa, diện tích) và chuyển về đúng level.
+Tiện ích|-
+Tiện ích|Chiều dài cạnh...|CS CHIEUDAI|[C#] Ghi chiều dài cạnh thửa lên bản vẽ (kiểu bản đồ cạnh).\nCó chọn đối tượng → ghi cho đối tượng chọn; không chọn → theo Fence hoặc Lớp cần hiện.\nCạnh chung 2 thửa chỉ ghi 1 lần. Sai thì key-in: undo mark
+Tiện ích|Convert Font TCVN3 - Unicode|CS DOIFONT|[C#] Đổi chữ font TCVN3 (.VnTime...) sang Unicode Times New Roman.\nCó chọn → chỉ đổi chữ đang chọn; không chọn → hỏi đổi cả bản vẽ.
+Tiện ích|Convert Font nhiều file (TCVN3 / Unicode)...|CS CFONT|[C#] Chuyển font TCVN3 ↔ Unicode cho nhiều file DGN cùng lúc.
+Tiện ích|Gắn tag bảng tọa độ (làm file mẫu trích lục)...|CS GANTAG|[C#] Chọn các đường kẻ của bảng trước. Gắn tag vào bảng tọa độ trong file mẫu, dùng khi tự làm mẫu trích lục.
+
+Trợ giúp|# Trợ lý lệnh (gõ tiếng Việt)
+Trợ giúp|Trích lục bản đồ địa chính (TT26)|CS TROLY:0|[C#] Trợ lý từng bước làm trích lục bản đồ địa chính (TT26).
+Trợ giúp|Tách thửa đất (TT26 - mẫu 22/ĐK)|CS TROLY:1|[C#] Trợ lý từng bước làm hồ sơ tách thửa (mẫu 22/ĐK).
+Trợ giúp|Hợp thửa đất (TT26 - mẫu 22/ĐK)|CS TROLY:2|[C#] Trợ lý từng bước làm hồ sơ hợp thửa (mẫu 22/ĐK).
+Trợ giúp|Trích lục + Phiếu đo đạc chỉnh lý|CS TROLY:3|[C#] Trợ lý từng bước làm trích lục kèm phiếu đo đạc chỉnh lý.
+Trợ giúp|-
+Trợ giúp|Hướng dẫn sử dụng|CS HUONGDAN|Mở file hướng dẫn sử dụng (C:\DiaChinhVL\HuongDan_DiaChinhVL.docx).
+Trợ giúp|Kiểm tra cập nhật bản C#...|CS CAPNHAT_CS|Kiểm tra bản C# mới trên GitHub (lehoangtuat/DiaChinhVL_CSharp, tag cs-v...), tải DLL mới, bản cũ đổi tên .old. Xong tắt mở lại MicroStation.\nKhi nạp add-in cũng tự kiểm tra mỗi ngày 1 lần.
+Trợ giúp|Kiểm tra cập nhật bản VBA...|RUN modCapNhatWeb.DC_KiemTraCapNhat|Kiểm tra và tải bản cập nhật Địa Chính VL bản VBA (repo riêng).
+Trợ giúp|Giới thiệu|CS GIOITHIEU|Thông tin phiên bản Địa Chính VL.
