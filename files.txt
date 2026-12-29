@@ -88,3 +88,10 @@ modVeRanhNgoai
 modVeNhanNgoai
 modSVN
 modFamisPol
+clsQHList
+modQuyHoach
+frmQuyHoach
+modQHWeb
+modQHHuyen
+modSoHoa
+modVni
